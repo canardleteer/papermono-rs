@@ -16,6 +16,10 @@ include = ["src/**", "tests/**", "README.md", "Cargo.toml", "LICENSE", "LICENSE-
 [dependencies]
 embedded-hal.workspace = true
 embedded-hal-async = "1.0.0"
+# Track lora-rs `main` and keep these crates at the same revision. This pin
+# provides Semtech's LDRO table and the masked SX126x bandwidth workaround at
+# the board MSRV. Advance both together after adapting to `main`'s RadioKind API
+# and checking the board MSRV and SPI tests.
 lora-phy = { git = "https://github.com/lora-rs/lora-rs", rev = "8131a7b80178d94b29ef9a5bcf7033d9b43ee034", default-features = false }
 lora-modulation = { git = "https://github.com/lora-rs/lora-rs", rev = "8131a7b80178d94b29ef9a5bcf7033d9b43ee034", default-features = false }
 
