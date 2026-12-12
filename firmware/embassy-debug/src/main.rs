@@ -38,6 +38,8 @@
 //!   - `mic` (opt-in): PDM microphone RMS and peak energy measurement via DMA.
 //!   - `radio` (default): BLE pairing + Wi-Fi survey / SoftAP cards.
 //!   - `sleep` (default): Button A hold sleep / A or B hold wake.
+//!   - `sleep-cpu-powerdown` (opt-in): Retain CPU state across Button A light sleep.
+//!   - `ble-modem-sleep` (opt-in): Enable the BLE controller's modem sleep.
 //!   - `orient` (default): BMI270-driven page rotation (sticky-rs style).
 
 #![no_std]
@@ -67,6 +69,7 @@ mod radio;
 mod share;
 #[cfg(feature = "panel")]
 mod targets;
+mod timing;
 #[cfg(feature = "touch")]
 mod touch_bus;
 #[cfg(feature = "panel")]
@@ -163,8 +166,20 @@ async fn main(spawner: Spawner) -> ! {
     // When wireless radio scanning is active, initialize heap allocators required by esp-radio.
     #[cfg(feature = "radio")]
     {
-        esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
-        esp_alloc::heap_allocator!(size: 64 * 1024);
+        /// Bytes allocated in each internal radio heap region on a stock build.
+        const HEAP_REGION_BYTES: usize = 64 * 1024;
+
+        /// Reclaimed RAM reserved for the HAL's aligned CPU retention storage.
+        const RETENTION_BYTES: usize = if cfg!(feature = "sleep-cpu-powerdown") {
+            core::mem::size_of::<esp_hal::rtc_cntl::CpuRetentionStorage>()
+        } else {
+            0
+        };
+
+        // Keep the same total radio heap. The CPU retention DMA's storage
+        // shares the bootloader-reclaimed region with the first heap.
+        esp_alloc::heap_allocator!(#[ram(reclaimed)] size: HEAP_REGION_BYTES - RETENTION_BYTES);
+        esp_alloc::heap_allocator!(size: HEAP_REGION_BYTES + RETENTION_BYTES);
     }
 
     // Hand over TIMG0 timer 0 for Embassy timekeeping. esp-rtos reserves and
@@ -325,6 +340,8 @@ async fn main(spawner: Spawner) -> ! {
             share::BUSY.store(busy.is_high(), core::sync::atomic::Ordering::Relaxed);
 
             let lpwr = esp_hal::rtc_cntl::sleep::LowPower::new(peripherals.LPWR);
+            #[cfg(feature = "sleep-cpu-powerdown")]
+            let lpwr = ui::install_cpu_retention(lpwr);
 
             // Spawn the interactive UI card navigator task.
             spawner.spawn(ui::run(i2c, panel, btn_a, btn_b, tp, busy, lpwr).unwrap());

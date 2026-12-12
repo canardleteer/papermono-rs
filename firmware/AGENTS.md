@@ -63,6 +63,9 @@ from HAL `Trng` with `TrngSource`, then drop the TRNG and its temporary
 ADC entropy source before starting wireless hardware. Unseeded crypto RNG
 access must panic explicitly. Keep bonds in RAM and preserve CDC/GATT/UI
 behavior. The shared glue is tested by `xtask/tests/radio_crypto.rs`.
+Embassy Debug offers CPU power-down and BLE modem sleep as independent
+opt-ins. Use the [Embassy build settings](../docs/dependencies.md#optional-embassy-build-settings)
+for host-only builds and check both SKU layouts when changing internal RAM.
 
 Apply the shared Wi-Fi ceiling of 16.5 dBm after the controller starts and
 after each station or SoftAP mode change. Confirm the driver accepted the

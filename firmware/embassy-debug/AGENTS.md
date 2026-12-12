@@ -37,11 +37,14 @@ Landing image: **`c153` + `touch` + `panel` + `sleep` + `radio` + `orient`**
 | `mic` | **off** | PDM energy + hold-A PCM dump |
 | `radio` | on | BLE pairing + Wi-Fi survey / SoftAP cards + wifi/ble counts. No MAC/BSSID/IRK. No NVS |
 | `sleep` | on | Button A hold 2 s to sleep, 1 s A/B hold to wake |
+| `sleep-cpu-powerdown` | off | CPU retention for Button A light sleep. Includes `sleep`. |
+| `ble-modem-sleep` | off | Modem sleep in the BLE controller. Includes `radio`. |
 | `orient` | on | BMI270 page rotation |
 | `lite` | off | Minimal-footprint profile: prunes C153 driver crates at compile time |
 
-`mic`, `panel`, `sleep`, and `orient` depend on `touch`
-(expander). `sleep` / `orient` depend on `panel`.
+`mic`, `panel`, `sleep`, `orient`, and `radio` depend on `touch`.
+`sleep` and `orient` depend on `panel`. SoftAP serves battery and lamp
+telemetry from the system I2C bus.
 
 ```shell
 cargo xtask build-fw embassy-debug
@@ -110,6 +113,19 @@ before BLE or Wi-Fi initialization. Unseeded calls fail explicitly.
 Bonds remain RAM-only; passkeys, CDC events and GATT retain their behavior.
 Pairing and coexistence require on-unit validation for each SKU.
 
+Use Embassy monotonic time for heartbeat and navigation deadlines. A late
+poll emits one current observation and advances to the next future period.
+The IMU rotation filter counts sampled readings. CDC timestamp fields keep
+their existing widths and units.
+
+CPU retention storage belongs in zeroed reclaimed RAM. Install it once
+before the UI starts and retain the 128 KiB radio heap by moving the same
+number of bytes into ordinary RAM. Button A sleep and A/B wake use the
+existing panel, PMIC, and GPIO sequence. BLE modem sleep uses the HAL's
+existing BLE clock and starts with the controller. See the
+[build settings](../../docs/dependencies.md#optional-embassy-build-settings)
+for both options and the Wi-Fi flash-placement comparison.
+
 The ESP32-S3 starts in station mode for passive surveys. Use the shared
 16.5 dBm ceiling at startup and after each change to WPA2 SoftAP or back
 to station mode. If setting SoftAP mode or its limit fails, recover capped
@@ -132,6 +148,9 @@ lease converts it to Async for awaited transfers and restores the idle slot on
 Drop.
 `ExclusiveDevice` composes borrowed NSS and raises it before remembered
 shutdown recovery. Await command sequences; user stops occur between them.
+Guard the GPIO4 touch interrupt during receive and sweep so the pin is
+disarmed and cleared when its scope ends. Release it for normal touch polling
+and keep SX1262 shutdown in the awaited lifecycle paths.
 Ping has a nonzero 300 ms hardware TX limit and reports timeout/read failures.
 Managed RX handles CRC/header rejection, observed-bit acknowledgement, FIFO
 wrapping and RTC cleanup. Failed reads never supply invented signal values.

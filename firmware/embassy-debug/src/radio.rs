@@ -812,7 +812,11 @@ where
 #[cfg(feature = "radio")]
 #[embassy_executor::task]
 pub async fn ble_run(bt: BT<'static>) {
-    let Ok(connector) = BleConnector::new(bt, Default::default()) else {
+    // The ESP32-S3 HAL supplies the BLE sleep clock. Set modem sleep before
+    // the controller starts, independently of the UI's Button A sleep mode.
+    let config =
+        esp_radio::ble::Config::default().with_modem_sleep(cfg!(feature = "ble-modem-sleep"));
+    let Ok(connector) = BleConnector::new(bt, config) else {
         return;
     };
     let ble_controller: ExternalController<_, 10> = ExternalController::new(connector);

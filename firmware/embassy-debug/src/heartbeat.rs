@@ -21,14 +21,15 @@
 //!   - E-paper panel refresh waveform and geometry stamps (`panel`).
 //!   - Active UI card scene (`scene`).
 
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use esp_hal::gpio::Input;
 use papermono_log::{
     Edge, GpioSample, Hello, LeftoverSample, Snapshot, HEARTBEAT_PERIOD_MS, HELLO_PERIOD_MS,
-    MILLIS_PER_SEC, POLL_PERIOD_MS,
+    POLL_PERIOD_MS,
 };
 
 use crate::cdc;
+use crate::timing::{cdc_timestamp, PeriodicDeadline};
 
 /// Peripheral input pins passed to the heartbeat worker.
 ///
@@ -80,13 +81,18 @@ pub async fn run(pins: Inputs, hello: Hello) {
         nfc_irq,
         sx_busy,
     } = pins;
-    let mut t_ms = 0_u32;
+    let started = Instant::now();
+    let mut banner = PeriodicDeadline::new(HELLO_PERIOD_MS, 0);
+    let mut heartbeat = PeriodicDeadline::new(HEARTBEAT_PERIOD_MS, 0);
     let mut prev_a = pin_or_shared(btn_a.as_ref(), true);
     let mut prev_b = pin_or_shared(btn_b.as_ref(), true);
     #[cfg(feature = "touch")]
     let mut prev_tp = pin_or_shared(tp.as_ref(), true);
 
     loop {
+        let elapsed = Instant::now().duration_since(started);
+        let elapsed_ms = elapsed.as_millis();
+
         // Read shared atomic mirrors if the UI task owns the physical pins.
         #[cfg(feature = "panel")]
         let shared_a = crate::share::BTN_A.load(core::sync::atomic::Ordering::Relaxed);
@@ -121,7 +127,7 @@ pub async fn run(pins: Inputs, hello: Hello) {
         // If the UI is not running, handle button edges and trigger audio test on button press.
         if !ui && (now_a != prev_a || now_b != prev_b) {
             cdc::edge(&Edge {
-                t_ms,
+                t_ms: cdc_timestamp(elapsed_ms),
                 btn_a: (now_a != prev_a).then_some((prev_a, now_a)),
                 btn_b: (now_b != prev_b).then_some((prev_b, now_b)),
             });
@@ -140,9 +146,9 @@ pub async fn run(pins: Inputs, hello: Hello) {
         }
 
         // 10-second periodic banner emission.
-        if t_ms.is_multiple_of(HELLO_PERIOD_MS) {
+        if banner.take_due(elapsed_ms) {
             cdc::hello(&Hello {
-                t_s: t_ms / MILLIS_PER_SEC,
+                t_s: cdc_timestamp(elapsed.as_secs()),
                 ..hello
             });
             cdc::git();
@@ -203,16 +209,16 @@ pub async fn run(pins: Inputs, hello: Hello) {
         }
 
         // 1-second periodic liveness heartbeat.
-        if t_ms.is_multiple_of(HEARTBEAT_PERIOD_MS) {
+        if heartbeat.take_due(elapsed_ms) {
             cdc::heartbeat(&Snapshot {
-                t_s: t_ms / MILLIS_PER_SEC,
+                t_s: cdc_timestamp(elapsed.as_secs()),
                 btn_a: now_a,
                 btn_b: now_b,
             });
         }
 
-        // Advance simulated time and yield executor.
-        t_ms = t_ms.saturating_add(POLL_PERIOD_MS);
+        // Yield between input samples. Reporting deadlines use the sampled
+        // clock so time spent in other tasks counts toward them.
         Timer::after(Duration::from_millis(POLL_PERIOD_MS.into())).await;
     }
 }

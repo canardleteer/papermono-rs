@@ -345,7 +345,7 @@ that probe succeeds. Mic, SD, and LoRa init stay deferred.
 | How to read chip, flash, USB, factory image on your unit | [references/measure.md](references/measure.md) |
 | Where keys, USB-C, and the SD slot sit | [references/enclosure.md](references/enclosure.md) |
 | GPIO, expander pins, I2C, SPI, part numbers | [references/pin-map.md](references/pin-map.md) |
-| M5PM1 rails, charger, sleep | [references/power-and-sleep.md](references/power-and-sleep.md) |
+| M5PM1 rails, charger, ESP32-S3 sleep options | [references/power-and-sleep.md](references/power-and-sleep.md) |
 | Panel, orientation, OTP vs LUT, lab refresh modes | [references/display.md](references/display.md) |
 | FT6336G address and active area | [references/touch.md](references/touch.md) |
 | IMU, RTC, mic, RGB | [references/sensors.md](references/sensors.md) |
@@ -439,7 +439,9 @@ See the [encoding map](resources/stamp-lora-1262.md#session-control-and-confirma
 and [source comparison](references/sources.md#sx1262-ldro-reference).
 The generic chip wrapper uses awaited SPI devices and cooperative BUSY delays.
 Board pin/rail policy stays in `RadioHooks`; firmware composes NSS and retains
-it for cancellation recovery. TX requires a nonzero hardware timer. The default
+it for cancellation recovery. A receive or sweep guard disables and clears
+the FT6336G GPIO4 interrupt when the session scope ends. TX requires a
+nonzero hardware timer. The default
 BUSY delay budget is 100 ms with one-ms polls, plus a one-us NSS settling delay;
 scheduler latency is additional. Measure timing, burst reception, timed-RX
 cleanup, and failure recovery on C153. Command/register sources,

@@ -26,6 +26,8 @@ mic = ["touch"]
 panel = ["touch", "dep:embassy-futures"]
 # Interactive button sleep & wake: Button A hold 2 s to sleep, 1 s A/B hold to wake.
 sleep = ["touch", "panel"]
+# Opt-in ESP32-S3 CPU retention during Button A light sleep.
+sleep-cpu-powerdown = ["sleep"]
 # BMI270-driven page rotation (sticky-rs style). Opt-in until axis map is
 # confirmed on glass. Needs touch I2C + panel. Survey/SoftAP cards redraw
 # in page space; lamp gutter stays physical USB-down right edge.
@@ -34,6 +36,7 @@ orient = ["touch", "panel"]
 # Landing default-on; survey and SoftAP stay idle until touch. No NVS.
 # No foreign MAC/BSSID/IRK on CDC. SoftAP prints fixed demo SSID/pass only.
 radio = [
+  "touch", # SoftAP serves system I2C battery and lamp telemetry.
   "dep:esp-alloc",
   "dep:esp-radio",
   "dep:embassy-futures",
@@ -49,6 +52,8 @@ radio = [
   "esp-rtos/esp-radio",
   "esp-rtos/esp-alloc",
 ]
+# Opt-in modem sleep in the ESP32-S3 BLE controller.
+ble-modem-sleep = ["radio"]
 
 [dependencies]
 esp-hal = { version = "~1.3.0", features = [

@@ -97,3 +97,36 @@ TrouBLE, Embassy crypto, and `rand_chacha`.
 cargo tree --locked -p embassy-debug-fw --target xtensa-esp32s3-none-elf \
   --no-default-features --features touch,panel,orient -e normal
 ```
+
+### Optional Embassy build settings
+
+`sleep-cpu-powerdown` enables CPU state retention during Button A light
+sleep. It reserves reclaimed RAM and uses some ordinary RAM to keep the
+radio heap capacity. `ble-modem-sleep` enables the BLE controller's modem
+sleep with the ESP32-S3's configured BLE clock. Enable either Cargo feature
+individually or combine them. Both are off in the default C153 and
+`lite` builds.
+
+```shell
+cargo xtask build-fw embassy-debug --features sleep-cpu-powerdown
+cargo xtask build-fw embassy-debug --features ble-modem-sleep
+cargo xtask build-fw embassy-debug --no-default-features \
+  --features lite,sleep-cpu-powerdown,ble-modem-sleep
+```
+
+The HAL can place part of the Wi-Fi fast path in flash to free internal
+instruction RAM. Use the same profile and features for both builds and
+distinct target directories to preserve both images. Compare the linked
+sections with the Xtensa `size` tool. Check survey and SoftAP performance
+on the board when evaluating this option. [HAL flash placement](https://github.com/esp-rs/esp-hal/pull/6993)
+
+```shell
+CARGO_TARGET_DIR=target/embassy-wifi-ram \
+  ESP_HAL_CONFIG_PLACE_WIFI_FAST_PATH_IN_FLASH=false \
+  cargo xtask build-fw embassy-debug
+CARGO_TARGET_DIR=target/embassy-wifi-flash \
+  ESP_HAL_CONFIG_PLACE_WIFI_FAST_PATH_IN_FLASH=true \
+  cargo xtask build-fw embassy-debug
+xtensa-esp32s3-elf-size -A \
+  target/embassy-wifi-{ram,flash}/xtensa-esp32s3-none-elf/release-fw/embassy-debug-fw
+```
