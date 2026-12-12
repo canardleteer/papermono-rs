@@ -339,7 +339,8 @@ pub fn current_sniffer_freq_hz() -> u32 {
 }
 
 /// Sets the shared UI state to active listening.
-pub fn set_listening_state(freq_khz: u32) {
+#[cfg(feature = "c153")]
+fn set_listening_state(freq_khz: u32) {
     LORA_FREQ_KHZ.store(freq_khz, Ordering::Release);
     LORA_STATE_CODE.store(5, Ordering::Release);
 }

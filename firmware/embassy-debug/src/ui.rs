@@ -56,7 +56,7 @@ use static_cell::ConstStaticCell;
 use crate::cdc;
 use crate::draw;
 use crate::ioe::SysI2c;
-use crate::panel::Panel;
+use crate::panel::{Panel, PanelError};
 use crate::share;
 use crate::targets::{self, WalkEnd};
 use crate::touch_bus::{self, LampSlide, VolumeSlide};
@@ -177,136 +177,72 @@ pub async fn run(
             &mut pending_nav,
         )
         .await;
-        if scene == Scene::Targets {
-            panel.enter_mono(&mut i2c, &busy).await;
+        // An unfinished frame leaves the buttons available but disables hit
+        // testing against stale glass. Targets also require a white baseline.
+        let drawn_revs = drawn_revs.ok();
+        if scene == Scene::Targets && drawn_revs.is_some() && pending_nav.is_none() {
             match targets::walk(&mut i2c, &mut panel, &btn_a, &btn_b, &tp, &busy).await {
-                WalkEnd::Done => {
-                    let ctx = NavContext {
-                        scene,
-                        auto_refresh_ms: None,
-                        ble_watch_rev: None,
-                        wifi_watch_rev: None,
-                        rotation,
-                    };
-                    let nav = if let Some(p) = pending_nav {
-                        Some(p)
-                    } else {
-                        wait_nav(
-                            &mut i2c,
-                            &mut panel,
-                            &busy,
-                            planes,
-                            &btn_a,
-                            &btn_b,
-                            &mut tp,
-                            &mut lamp,
-                            &mut vol,
-                            ctx,
-                            &mut rotation,
-                        )
-                        .await
-                    };
-                    if let Some(nav) = nav {
-                        match nav {
-                            Nav::Prev => {
-                                #[cfg(feature = "radio")]
-                                if scene == Scene::WifiSurvey
-                                    && crate::radio::wifi_mode()
-                                        == crate::radio::WifiMode::SurveyScanning
-                                {
-                                    crate::radio::send_wifi_cmd(
-                                        crate::radio::WifiCommand::StopSurvey,
-                                    );
-                                }
-                                scene = scene.prev_for_model(has_radios);
-                            }
-                            Nav::Next => {
-                                #[cfg(feature = "radio")]
-                                if scene == Scene::WifiSurvey
-                                    && crate::radio::wifi_mode()
-                                        == crate::radio::WifiMode::SurveyScanning
-                                {
-                                    crate::radio::send_wifi_cmd(
-                                        crate::radio::WifiCommand::StopSurvey,
-                                    );
-                                }
-                                scene = scene.next_for_model(has_radios);
-                            }
-                            Nav::Refresh => {}
-                            #[cfg(feature = "sleep")]
-                            Nav::Sleep => {
-                                enter_sleep(
-                                    &mut i2c, &mut panel, &busy, planes, &mut btn_a, &mut btn_b,
-                                    &mut lpwr, rotation,
-                                )
-                                .await;
-                            }
-                        }
-                    }
-                }
-                WalkEnd::AbortPrev => scene = scene.prev_for_model(has_radios),
-                WalkEnd::AbortNext => scene = scene.next_for_model(has_radios),
+                WalkEnd::Done | WalkEnd::PaintFailed => {}
+                WalkEnd::AbortPrev => pending_nav = Some(Nav::Prev),
+                WalkEnd::AbortNext => pending_nav = Some(Nav::Next),
             }
+        }
+
+        let ctx = NavContext {
+            scene,
+            auto_refresh_ms: (scene == Scene::Legend).then_some(LEGEND_AUTO_REFRESH_MS),
+            ble_watch_rev: drawn_revs
+                .as_ref()
+                .filter(|_| scene == Scene::Bluetooth)
+                .map(|revs| revs.ble),
+            wifi_watch_rev: drawn_revs
+                .as_ref()
+                .filter(|_| matches!(scene, Scene::WifiSurvey | Scene::WifiAp))
+                .map(|revs| revs.wifi),
+            card_painted: drawn_revs.is_some(),
+            rotation,
+        };
+        let nav = if let Some(pending) = pending_nav {
+            pending
         } else {
-            let auto_refresh_ms = (scene == Scene::Legend).then_some(LEGEND_AUTO_REFRESH_MS);
-            let ble_watch_rev = (scene == Scene::Bluetooth).then_some(drawn_revs.ble);
-            let wifi_watch_rev =
-                (scene == Scene::WifiSurvey || scene == Scene::WifiAp).then_some(drawn_revs.wifi);
-            let ctx = NavContext {
-                scene,
-                auto_refresh_ms,
-                ble_watch_rev,
-                wifi_watch_rev,
-                rotation,
+            let Some(nav) = wait_nav(
+                &mut i2c,
+                &mut panel,
+                &busy,
+                planes,
+                &btn_a,
+                &btn_b,
+                &mut tp,
+                &mut lamp,
+                &mut vol,
+                ctx,
+                &mut rotation,
+            )
+            .await
+            else {
+                continue;
             };
-            let nav = if let Some(p) = pending_nav {
-                Some(p)
-            } else {
-                wait_nav(
-                    &mut i2c,
-                    &mut panel,
-                    &busy,
-                    planes,
-                    &btn_a,
-                    &btn_b,
-                    &mut tp,
-                    &mut lamp,
-                    &mut vol,
-                    ctx,
-                    &mut rotation,
+            nav
+        };
+
+        #[cfg(feature = "radio")]
+        if matches!(nav, Nav::Prev | Nav::Next)
+            && scene == Scene::WifiSurvey
+            && crate::radio::wifi_mode() == crate::radio::WifiMode::SurveyScanning
+        {
+            crate::radio::send_wifi_cmd(crate::radio::WifiCommand::StopSurvey);
+        }
+        match nav {
+            Nav::Prev => scene = scene.prev_for_model(has_radios),
+            Nav::Next => scene = scene.next_for_model(has_radios),
+            Nav::Refresh => {}
+            #[cfg(feature = "sleep")]
+            Nav::Sleep => {
+                enter_sleep(
+                    &mut i2c, &mut panel, &busy, planes, &mut btn_a, &mut btn_b, &mut lpwr,
+                    rotation,
                 )
-                .await
-            };
-            if let Some(nav) = nav {
-                match nav {
-                    Nav::Prev => {
-                        #[cfg(feature = "radio")]
-                        if scene == Scene::WifiSurvey
-                            && crate::radio::wifi_mode() == crate::radio::WifiMode::SurveyScanning
-                        {
-                            crate::radio::send_wifi_cmd(crate::radio::WifiCommand::StopSurvey);
-                        }
-                        scene = scene.prev_for_model(has_radios);
-                    }
-                    Nav::Next => {
-                        #[cfg(feature = "radio")]
-                        if scene == Scene::WifiSurvey
-                            && crate::radio::wifi_mode() == crate::radio::WifiMode::SurveyScanning
-                        {
-                            crate::radio::send_wifi_cmd(crate::radio::WifiCommand::StopSurvey);
-                        }
-                        scene = scene.next_for_model(has_radios);
-                    }
-                    Nav::Refresh => {}
-                    #[cfg(feature = "sleep")]
-                    Nav::Sleep => {
-                        enter_sleep(
-                            &mut i2c, &mut panel, &busy, planes, &mut btn_a, &mut btn_b, &mut lpwr,
-                            rotation,
-                        )
-                        .await;
-                    }
-                }
+                .await;
             }
         }
     }
@@ -318,6 +254,8 @@ struct NavContext {
     auto_refresh_ms: Option<u32>,
     ble_watch_rev: Option<u32>,
     wifi_watch_rev: Option<u32>,
+    /// Enables on-screen actions after a confirmed paint of this scene.
+    card_painted: bool,
     /// Current in-plane page used for touch hit-testing.
     rotation: PageRotation,
 }
@@ -341,7 +279,7 @@ async fn paint_with_buttons(
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
     pending_nav: &mut Option<Nav>,
-) -> DrawnRevs {
+) -> Result<DrawnRevs, PanelError> {
     match select(
         paint(i2c, panel, busy, scene, planes, rotation),
         monitor_buttons_during_paint(btn_a, btn_b, pending_nav),
@@ -441,16 +379,17 @@ async fn paint(
     scene: Scene,
     planes: &mut Planes,
     rotation: PageRotation,
-) -> DrawnRevs {
+) -> Result<DrawnRevs, PanelError> {
     let ble_rev = crate::radio::state_rev();
     let wifi_rev = crate::radio::wifi_state_rev();
     share::store_scene(scene);
     cdc::scene(scene);
     if scene == Scene::Targets {
-        return DrawnRevs {
+        panel.enter_mono(i2c, busy).await?;
+        return Ok(DrawnRevs {
             ble: ble_rev,
             wifi: wifi_rev,
-        };
+        });
     }
     let charge = if scene == Scene::Legend {
         Some(touch_bus::refresh_battery(i2c))
@@ -461,16 +400,16 @@ async fn paint(
         cdc::snowflake(us);
     }
     if scene.uses_gray() {
-        panel.paint_gray(i2c, &planes.bw, &planes.red, busy).await;
+        panel.paint_gray(i2c, &planes.bw, &planes.red, busy).await?;
     } else {
         panel
             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-            .await;
+            .await?;
     }
-    DrawnRevs {
+    Ok(DrawnRevs {
         ble: ble_rev,
         wifi: wifi_rev,
-    }
+    })
 }
 
 /// Waits for tactile button presses, right-edge touch slider gestures, auto-refresh timeouts, BLE/Wi-Fi state changes, or on-screen touch buttons.
@@ -501,7 +440,7 @@ async fn wait_nav(
     tp: &mut Input<'static>,
     lamp: &mut LampSlide,
     vol: &mut VolumeSlide,
-    ctx: NavContext,
+    mut ctx: NavContext,
     #[cfg_attr(not(feature = "orient"), allow(unused_variables))] rotation: &mut PageRotation,
 ) -> Option<Nav> {
     let mut prev_a = btn_a.is_high();
@@ -586,7 +525,7 @@ async fn wait_nav(
 
         // Wi-Fi action button is laid out in page space; map physical touch → page.
         if sample.n >= 1 {
-            if !button_touch_down {
+            if ctx.card_painted && !button_touch_down {
                 button_touch_down = true;
                 let is_hit = display::framebuffer_to_page(sample.x, sample.y, ctx.rotation)
                     .is_some_and(|(px, py)| draw::wifi_action_hit(px, py, ctx.rotation));
@@ -620,9 +559,14 @@ async fn wait_nav(
                             bh,
                             ctx.rotation,
                         );
-                        panel
+                        if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await;
+                            .await
+                            .is_err()
+                        {
+                            ctx.card_painted = false;
+                            continue;
+                        }
 
                         // 2. Dispatch backend action (which transitions to Starting/Stopping):
                         match ctx.scene {
@@ -675,9 +619,14 @@ async fn wait_nav(
                             bh,
                             ctx.rotation,
                         );
-                        panel
+                        if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await;
+                            .await
+                            .is_err()
+                        {
+                            ctx.card_painted = false;
+                            continue;
+                        }
 
                         // 2. Perform bounded ISO14443-A poll:
                         let maybe_tag = crate::nfc::poll_iso14443a(i2c).await;
@@ -723,9 +672,14 @@ async fn wait_nav(
                             bh,
                             ctx.rotation,
                         );
-                        panel
+                        if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await;
+                            .await
+                            .is_err()
+                        {
+                            ctx.card_painted = false;
+                            continue;
+                        }
 
                         // 2. Perform safe single-burst transmission:
                         if let Some(sample) = crate::lora::transmit_ping(i2c).await {
@@ -736,19 +690,24 @@ async fn wait_nav(
                     } else if is_rx_hit {
                         crate::beep::click();
 
-                        // 1. Set listening state and render listening card on glass:
+                        // Show the listening label before the radio session starts.
                         let target_freq = crate::lora::current_sniffer_freq_hz();
-                        crate::lora::set_listening_state(target_freq / 1_000);
-                        draw::render(
-                            ctx.scene,
+                        draw::draw_lora(
                             &mut planes.bw,
                             &mut planes.red,
-                            None,
                             ctx.rotation,
+                            crate::lora::LoraCardState::Listening {
+                                freq_khz: target_freq / 1_000,
+                            },
                         );
-                        panel
+                        if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await;
+                            .await
+                            .is_err()
+                        {
+                            ctx.card_painted = false;
+                            continue;
+                        }
 
                         // 2. Perform up to 60s sniffer window (aborted by touch or buttons):
                         match crate::lora::listen_rx(i2c, btn_a, btn_b, tp).await {
@@ -781,9 +740,15 @@ async fn wait_nav(
                             None,
                             ctx.rotation,
                         );
-                        panel
+                        if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await;
+                            .await
+                            .is_err()
+                        {
+                            crate::lora::set_scanning(false);
+                            ctx.card_painted = false;
+                            continue;
+                        }
 
                         // Debounce initial tap:
                         for _ in 0..20 {
@@ -808,10 +773,11 @@ async fn wait_nav(
                                 None,
                                 ctx.rotation,
                             );
-                            panel
+                            if panel
                                 .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                                .await;
-                            if btn_a.is_low()
+                                .await
+                                .is_err()
+                                || btn_a.is_low()
                                 || btn_b.is_low()
                                 || tp.is_low()
                                 || tp.is_interrupt_set()
@@ -913,9 +879,13 @@ async fn enter_sleep(
 ) {
     // 1. Draw and paint the sleep notice to the e-paper panel.
     draw::draw_sleeping(&mut planes.bw, &mut planes.red, rotation);
-    panel
+    if panel
         .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-        .await;
+        .await
+        .is_err()
+    {
+        return;
+    }
 
     // 2. Wait until Button A (and Button B) are fully released before arming sleep.
     while btn_a.is_low() || btn_b.is_low() {

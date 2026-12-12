@@ -230,14 +230,15 @@ where
         opcode: u8,
         data: &[u8],
     ) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
-        self.cs.set_low().map_err(Error::Cs)?;
-        self.dc.set_low().map_err(Error::Dc)?;
-        self.spi.write(&[opcode]).map_err(Error::Spi)?;
-        if !data.is_empty() {
-            self.dc.set_high().map_err(Error::Dc)?;
-            self.spi.write(data).map_err(Error::Spi)?;
-        }
-        self.cs.set_high().map_err(Error::Cs)
+        let result = self.start_command(opcode).and_then(|()| {
+            if !data.is_empty() {
+                self.dc.set_high().map_err(Error::Dc)?;
+                self.spi.write(data).map_err(Error::Spi)?;
+                self.spi.flush().map_err(Error::Spi)?;
+            }
+            Ok(())
+        });
+        self.deselect(result)
     }
 
     /// Hold CS, send a RAM write opcode, leave DC high for payload.
@@ -245,23 +246,54 @@ where
         &mut self,
         ram_cmd: u8,
     ) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
-        self.cs.set_low().map_err(Error::Cs)?;
-        self.dc.set_low().map_err(Error::Dc)?;
-        self.spi.write(&[ram_cmd]).map_err(Error::Spi)?;
-        self.dc.set_high().map_err(Error::Dc)
+        let result = self
+            .start_command(ram_cmd)
+            .and_then(|()| self.dc.set_high().map_err(Error::Dc));
+        self.deselect_on_error(result)
     }
 
     /// Write bytes while a RAM transfer is open.
+    ///
+    /// A transfer error ends the transaction and releases CS.
     pub fn write_bytes(
         &mut self,
         data: &[u8],
     ) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
-        self.spi.write(data).map_err(Error::Spi)
+        let result = self.spi.write(data).map_err(Error::Spi);
+        self.deselect_on_error(result)
     }
 
     /// Release CS after [`Self::begin_ram`].
     pub fn end_ram(&mut self) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
-        self.cs.set_high().map_err(Error::Cs)
+        let result = self.spi.flush().map_err(Error::Spi);
+        self.deselect(result)
+    }
+
+    fn start_command(&mut self, opcode: u8) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
+        self.cs.set_low().map_err(Error::Cs)?;
+        self.dc.set_low().map_err(Error::Dc)?;
+        self.spi.write(&[opcode]).map_err(Error::Spi)?;
+        // embedded-hal permits a write to return before the last clock edge.
+        // Finish the opcode before changing DC or deasserting CS.
+        self.spi.flush().map_err(Error::Spi)
+    }
+
+    fn deselect(
+        &mut self,
+        result: Result<(), Error<SPI::Error, DC::Error, CS::Error>>,
+    ) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
+        let released = self.cs.set_high().map_err(Error::Cs);
+        result.and(released)
+    }
+
+    fn deselect_on_error(
+        &mut self,
+        result: Result<(), Error<SPI::Error, DC::Error, CS::Error>>,
+    ) -> Result<(), Error<SPI::Error, DC::Error, CS::Error>> {
+        if result.is_err() {
+            return self.deselect(result);
+        }
+        result
     }
 
     /// Table 7-1 Master Activation.
@@ -351,7 +383,7 @@ mod tests {
 
     #[test]
     fn cmd_drives_dc_and_cs() {
-        let spi = SpiMock::new(&[SpiTxn::write(SW_RESET)]);
+        let spi = SpiMock::new(&[SpiTxn::write(SW_RESET), SpiTxn::flush()]);
         let dc = PinMock::new(&[PinTxn::set(State::Low)]);
         let cs = PinMock::new(&[PinTxn::set(State::Low), PinTxn::set(State::High)]);
         let mut epd = Ssd1677::new(spi, dc, cs);

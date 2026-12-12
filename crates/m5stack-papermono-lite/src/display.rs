@@ -6,6 +6,8 @@
 
 use core::time::Duration;
 
+pub mod panel;
+
 pub use ssd1677_otp::{
     gray_planes, ram_addr10, OtpRefresh, BOOSTER_SOFT_START, BOOSTER_SOFT_START_OTP,
     BORDER_OTP_FULL, BORDER_OTP_PARTIAL, BORDER_WAVEFORM, DATA_ENTRY_MODE, DATA_ENTRY_XDEC_YINC,

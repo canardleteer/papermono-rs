@@ -19,6 +19,8 @@ host tooling.
 monochrome baseline or ten accumulated partial updates requires a full
 monochrome refresh on the next update, including same-card redraws.
 The decision is host-tested; physical ghosting confirmation remains open.
+The shared `display::panel::OtpPanel` implements the OTP command sequence,
+including BUSY deadlines and baseline recovery after a transport failure.
 
 Peripheral register details reside in companion chip crates such as `m5pm1`,
 `m5ioe1`, and `ssd1677-otp`. Radio components like NFC and LoRa are absent on

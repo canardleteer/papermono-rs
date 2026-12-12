@@ -8,6 +8,10 @@ tests: `embedded-hal-mock` transaction scripts from catalog id
 After gray, `MonoFull` before any `Partial`. Do not send a
 second bare Mode 1.
 
+Keep CS low through a command and its data. Flush before switching DC
+and at the end of a transfer. On SPI or DC failure, release CS and return
+the transfer error. The board controller owns reset and BUSY sequencing.
+
 ## Agent Documentation Standards
 
 Maintain this file according to the [AGENTS.md standard](https://agents.md/),

@@ -115,7 +115,7 @@ pub fn render(
             None
         }
         Scene::Lora => {
-            draw_lora(bw, red, rotation);
+            draw_lora(bw, red, rotation, crate::lora::card_state());
             None
         }
         Scene::Tones => {
@@ -2787,12 +2787,17 @@ fn draw_lora_scan(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
     .draw(&mut ink);
 }
 
-/// Renders Card 3: Stamp LoRa-1262 (SX1262) transceiver test and verification.
-fn draw_lora(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
+/// Paints the Stamp LoRa-1262 transceiver card into both page planes. An
+/// explicit state also lets the UI show a listening preview before radio I/O.
+pub fn draw_lora(
+    bw: &mut [u8],
+    red: &mut [u8],
+    rotation: PageRotation,
+    state: crate::lora::LoraCardState,
+) {
     use crate::lora::LoraCardState;
 
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let state = crate::lora::card_state();
     let (pw, ph) = rotation.page_size();
     let cx = i32::from(pw) / 2;
     let (tx_bx, tx_by, tx_bw, tx_bh) = lora_tx_btn_rect(rotation);

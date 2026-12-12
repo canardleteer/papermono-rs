@@ -314,7 +314,6 @@ async fn main(spawner: Spawner) -> ! {
             peripherals.GPIO15.into(),
             peripherals.GPIO16.into(),
             peripherals.GPIO17.into(),
-            &busy,
         )
         .await
         {
