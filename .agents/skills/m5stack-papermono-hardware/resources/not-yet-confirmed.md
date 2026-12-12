@@ -88,9 +88,9 @@ initialize NFC/LoRa on Lite.
 | [nyc-pm1-wake](#nyc-pm1-wake) | IMU INT and RTC INT wake L1 | [power-and-sleep.md](../references/power-and-sleep.md) |
 | [nyc-frontlight](#nyc-frontlight) | PWM0 duty vs visible lamp (AW9967) | [power-and-sleep.md](../references/power-and-sleep.md) |
 | [nyc-epd-spi-clock](#nyc-epd-spi-clock) | OTP-Demo / M5GFX clock vs 20 MHz | [display.md](../references/display.md) |
-| [nyc-otp-busy](#nyc-otp-busy) | BUSY polarity; standby recovery | [display.md](../references/display.md) |
+| [nyc-otp-busy](#nyc-otp-busy) | BUSY polarity, pulse timing, and recovery per SKU | [display.md](../references/display.md) |
 | [nyc-lut-path](#nyc-lut-path) | OTP 4-gray vs FreeInk host LUT | [display.md](../references/display.md) |
-| [nyc-canvas-orient](#nyc-canvas-orient) | 480×800 vs 800×480 USB-C down | [display.md](../references/display.md) |
+| [nyc-canvas-orient](#nyc-canvas-orient) | Corner and byte-boundary placement in four orientations per SKU | [display.md](../references/display.md) |
 | [nyc-partial-ghost](#nyc-partial-ghost) | ~10 partials then full | [display.md](../references/display.md) |
 | [nyc-panel-sheet](#nyc-panel-sheet) | `DEPG0397BBS770F3HP-XM` vs `epd-module` PDF | [datasheets.md](datasheets.md) |
 | [nyc-ft6336-area](#nyc-ft6336-area) | 5–475 / 5–795 (`C153` still) | [touch.md](../references/touch.md) |
@@ -100,8 +100,8 @@ initialize NFC/LoRa on Lite.
 | [nyc-pdm-mic](#nyc-pdm-mic) | Rate / slot / hole energy GPIO45/46 | [sensors.md](../references/sensors.md) |
 | [nyc-sdmmc-width](#nyc-sdmmc-width) | 1-bit vs DAT0–DAT3 | [input-storage.md](../references/input-storage.md) |
 | [nyc-tf-det](#nyc-tf-det) | Insert = 0 | [input-storage.md](../references/input-storage.md) |
-| [nyc-lite-nfc-pads](#nyc-lite-nfc-pads) | Lite GPIO6 / PYG4 NC vs routed | [pin-map.md](../references/pin-map.md) |
-| [nyc-lite-lora-pads](#nyc-lite-lora-pads) | Lite SPI1 / IRQ NC vs routed | [pin-map.md](../references/pin-map.md) |
+| [nyc-lite-nfc-pads](#nyc-lite-nfc-pads) | Physical GPIO6 and PYG4 routing on C153-Lite | [pin-map.md](../references/pin-map.md) |
+| [nyc-lite-lora-pads](#nyc-lite-lora-pads) | Physical LoRa SPI and control routing on C153-Lite | [pin-map.md](../references/pin-map.md) |
 | [nyc-lora-session-recovery](#nyc-lora-session-recovery) | Sustained sessions; failed readback and cleanup recovery | [measure.md](../references/measure.md) |
 | [nyc-lora-tx-power](#nyc-lora-tx-power) | Ping verification; module revision and actual RF output | [measure.md](../references/measure.md) |
 | [nyc-lora-async-timing](#nyc-lora-async-timing) | Rail/reset timing, BUSY/NSS, timed RX/TX cleanup | [measure.md](../references/measure.md) |
@@ -200,8 +200,19 @@ Name the SKU.
 
 ### nyc-otp-busy
 
-Check idle and refresh BUSY levels on `C153`. Verify recovery from
-analog-off standby without a hardware reset on each SKU.
+On each of `C153` and `C153-Lite`, record EINK_BUSY, EINK_CS, and
+EPD_RST during a gray update, a partial, both stages of a full
+monochrome refresh, and the next wake from Deep Sleep Mode 1.
+Accept a BUSY rise within 100 ms of each Master Activation and a fall
+within 15 s of the rise. Check that follow-on SPI writes start after the
+fall and that completion telemetry follows the final RAM and sleep writes.
+
+For recovery, capture an observed timeout or use a software fault
+injection that keeps GPIO18 as input and preserves the real idle check.
+Expect `panel_error`, no follow-on panel command from the failed paint,
+and responsive physical buttons. The recovery trace must show observed
+idle before EPD_RST and both full monochrome activations before another
+partial. Record analog-off standby from the factory example separately.
 [Display BUSY and standby](../references/display.md#busy--standby).
 
 ### nyc-lut-path
@@ -213,14 +224,21 @@ for this repository's firmware. See [display](../references/display.md) and
 
 ### nyc-canvas-orient
 
-With USB-C down on `C153`, paint known corners and identify the OTP RAM
-axes. The observed `C153-Lite` mapping is in [display](../references/display.md#orientation).
+For each SKU, paint asymmetric corner tones and paired marks across a
+RAM byte boundary in the four `PageRotation` holds. Confirm gray levels,
+row direction and bit order, and upright monochrome marks at the same
+positions. Record which holds were visible on glass. The existing
+`C153-Lite` USB-C-down observation is in
+[display](../references/display.md#orientation).
 
 ### nyc-partial-ghost
 
-Observe ghosting with the ten-partial budget on each SKU. Confirm the next
-monochrome redraw clears on glass and emits `otp_mono`, including status
-or orientation updates on the same card. Keep the partial budget enabled.
+For each SKU, record ten completed partials with the policy enabled.
+Include status and orientation updates on the same card. Use the
+activation trace to identify individual updates. Expect the next
+monochrome update to complete both full stages and emit `otp_mono`.
+Record residual ink before and after that full refresh. A failed
+partial forces a baseline rebuild as described in [nyc-otp-busy](#nyc-otp-busy).
 [Display refresh policy](../references/display.md).
 
 ### nyc-panel-sheet
@@ -271,15 +289,16 @@ Empty slot vs inserted: `PYG1` level. Official insert = 0.
 
 ### nyc-lite-nfc-pads
 
-Determine whether GPIO6 and `PYG4` are routed or left unconnected on
-`C153-Lite`. Keep the NFC pads undriven. Compare the SKU PinMap with the
-schematic's drawn RFID block. [Pin map](../references/pin-map.md).
+Determine whether GPIO6 and `PYG4` reach unused pads on a physical
+`C153-Lite`. The HMI drawing identifies the RFID block as `NC`.
+Keep the pins undriven. [Pin map](../references/pin-map.md#lite-leftover-pads).
 
 ### nyc-lite-lora-pads
 
-Determine whether GPIO5/21/38–41, `PYG2`/`PYG10`, and M5PM1 `G2` are
-routed or left unconnected on `C153-Lite`. Keep the LoRa pads undriven.
-[Pin map](../references/pin-map.md).
+Determine whether GPIO5/21/38–41, `PYG2`/`PYG10`, and M5PM1 `G2`
+reach unused pads on a physical `C153-Lite`. The HMI drawing identifies
+the LoRa block as `NC`. Keep the pins undriven.
+[Pin map](../references/pin-map.md#lite-leftover-pads).
 
 ### nyc-rgb-led
 

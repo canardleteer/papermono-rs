@@ -71,9 +71,10 @@ The product pages link the schematic PDFs and matching gallery images.
 | 5 | https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1267/PaperMono_SCH_V0.6.2_20260522_page_05.png |
 | 6 | https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1267/PaperMono_SCH_V0.6.2_20260522_page_06.png |
 
-**PaperMono-Lite (`C153-Lite`)** — five OSS PNGs (HTML
-carousel may show 1/4; do not assume the carousel count is
-the file count):
+**PaperMono-Lite (`C153-Lite`)** has a four-sheet PDF. The
+[live carousel](https://docs.m5stack.com/en/core/PaperMono-Lite#schematics)
+links numbered PNGs 02–05. The numbered OSS set also includes PNG 01,
+for five available PNGs.
 
 | Page | URL |
 | ---: | --- |
@@ -84,12 +85,13 @@ the file count):
 | 4 | https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1268/PaperMono-Lite_PRJ_V0.6.2_20260522_page_04.png |
 | 5 | https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1268/PaperMono-Lite_PRJ_V0.6.2_20260522_page_05.png |
 
-Page 1 on Lite is a revision-history title block (V0.6.2;
-title-block date `26/5/21` vs filename `20260522`). Page 5
-still draws Stamp LoRa-1262 and RFID/NFC even though the
-Lite HTML PinMap omits those modules. Prefer the PDF for
-nets; use the PNGs when the extract drops wires. Cache:
-`png/` next to the PDFs ([datasheets.md](../resources/datasheets.md)).
+PNG 01 is the revision-history title block (V0.6.2, title-block
+date `26/5/21`, filename date `20260522`). PNG 05 is the HMI
+sheet, also sheet 4 of the PDF. It marks the RFID and LoRa
+blocks `NC` and identifies `PYB_NFC_EN` as a spare GPIO.
+See the [C153-Lite pad observations and open routing checks](pin-map.md#lite-leftover-pads).
+The [datasheet cache](../resources/datasheets.md) retains both artifacts
+for checking wires and annotations.
 
 ## Official Arduino examples
 
@@ -117,7 +119,7 @@ Per-SKU hardware observations are in [measure.md](measure.md).
 | Firmware | Kind | Notes |
 | --- | --- | --- |
 | [M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo) | Official ESP-IDF eval | MIT. One ELF with runtime SKU detection. [Factory demo HAL](user-demo.md) |
-| [M5PaperMono-OTP-Demo](https://github.com/m5stack/M5PaperMono-OTP-Demo) | Official ESP-IDF OTP | MIT. Direct SSD1677 OTP partial, mono full, and four-gray example for `DEPG0397BBS770F3HP-XM` |
+| [M5PaperMono-OTP-Demo](https://github.com/m5stack/M5PaperMono-OTP-Demo) | Official ESP-IDF OTP | MIT. Direct SSD1677 OTP partial, mono full, and four-gray example for `DEPG0397BBS770F3HP-XM`. [Command sequences at `c7c0255`](https://github.com/m5stack/M5PaperMono-OTP-Demo/blob/c7c02554f89fd06f80d988b805b2a59050c78a46/components/EDP_OTP_LUT_demo/src/EDP_OTP_LUT_demo.cpp) |
 | [M5PaperMono-PowerDemo](https://github.com/m5stack/M5PaperMono-PowerDemo) | Official ESP-IDF power tests | Vendor current measurements for PM1 shutdown, wake, display, radio, and frontlight at two battery voltages |
 | [M5GFX](https://github.com/m5stack/M5GFX) | Official Arduino / IDF component | Provides `Panel_SSD1677_4Gray`. The product documentation recommends OTP over MCU waveforms |
 | [M5Unified](https://github.com/m5stack/M5Unified) | Official Arduino / IDF component | `board_M5PaperMono` sources describe PMIC, SDMMC, charger, and RTC behavior. C++ intent, not Rust API or measured silicon |

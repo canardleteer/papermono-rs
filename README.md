@@ -130,8 +130,8 @@ QinHeng `1a86:55d3` is refused. Download is a power-button hold
 | `restore-factory-firmware` | yes | write-bin that unit's original or `--capture` (`--yes`). Never a full-chip erase |
 | `flash-app` | yes | write-bin `--image FILE` into snapshot `factory` only. Needs `--yes`; `--force` bypasses original identity only when all originals match live flash size and agree on factory geometry. Does not compile |
 | `vet-idle-log` | no | Host-only idle grammar on a `monitor` capture |
-| `build-fw` | no | Host-only. `cargo +esp` + `save-image` for `simple-debug` or `embassy-debug` (`--features c153`, `--all-features`) |
-| `ci` | no | Host-only CI gate (fmt, host clippy/test, firmware clippy, rumdl, machete, audit) |
+| `build-fw` | no | Build `simple-debug` or `embassy-debug`, package the application, and check it against the 15 MiB stock factory partition |
+| `ci` | no | Run the host and Xtensa checks. Add `--release-firmware` to build and validate the default and `lite` variants of both images |
 | `monitor` | yes | USB-Serial/JTAG listen at 115200 (usbfs). After `flash-app`, short-press red |
 
 ## SKUs

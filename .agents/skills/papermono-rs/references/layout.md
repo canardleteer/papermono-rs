@@ -60,6 +60,8 @@ not default-members. Nearest rules:
   `cargo clippy --locked --all-targets -- -D warnings`, and
   `cargo fmt --check`. `cargo xtask ci` is the full gate (host
   trio, firmware `cargo +esp` clippy, rumdl, machete, audit).
+  Add `--release-firmware` to link and validate all four release
+  variants, as on pushes to `main` and manual workflow dispatch.
   Needs the esp toolchain. Do not advertise
   `cargo test --workspace` (that pulls Xtensa firmware).
   rust-analyzer excludes `simple-debug-fw` and
@@ -73,10 +75,10 @@ not default-members. Nearest rules:
   can hold back packages used only by host or firmware. Use a targeted
   `cargo update --precise` for those packages after checking which compiler
   builds them. Run [minimum-compiler and firmware checks](../../../../docs/dependencies.md#reproduce-host-verification).
-- Host-only `cargo xtask build-fw` wraps `cargo +esp` and
-  `espflash save-image --flash-size 16mb` (no port) for a
-  `flash-app` payload. `flash-app` writes snapshot `factory`
-  only (Lite `0x10000`).
+- Host-only `cargo xtask build-fw` uses Cargo's resolved target
+  directory and validates the application from `espflash save-image`.
+  Live `flash-app` takes the factory offset and size from the selected
+  snapshot. See [xtask.md](xtask.md).
 - Named `enum` / `const` values, not magic bytes. Comments
   state meaning and source (datasheet Id + section number and
   title; HTML **PinMap** for nets). Markdown prefers those

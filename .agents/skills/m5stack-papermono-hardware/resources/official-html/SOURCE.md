@@ -36,6 +36,11 @@ Product PDFs (`papermono-product` /
 lag these HTML exports
 ([datasheets.md](../datasheets.md)).
 
+For schematic membership, use the live product carousel. The C153-Lite
+carousel and its PDF contain four sheets. The vendor's stable numbered
+PNG set includes the revision-history sheet as a fifth file.
+[Schematics catalog](../../references/catalog.md#schematics).
+
 Absorbed headings: [catalog.md](../../references/catalog.md),
 [display.md](../../references/display.md),
 [pin-map.md](../../references/pin-map.md).

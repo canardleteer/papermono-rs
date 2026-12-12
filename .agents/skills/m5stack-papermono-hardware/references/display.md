@@ -44,17 +44,17 @@ titles stay on `RefreshMode` as a catalog only.
 | --- | --- |
 | 4-gray card | `OtpRefresh::GrayFull` (`0xD7`) |
 | Rebuild mono after gray, or a full clear | `OtpRefresh::MonoFull` (`0xF8` then `0x14`, both planes) |
-| Fast flip after a mono baseline | `OtpRefresh::Partial` (`0xFF`, RAM 1 only) |
+| Fast flip after a mono baseline | `OtpRefresh::Partial` (`0xFF`), with RAM 2 synced after the BUSY pulse |
 | After ten partials | next monochrome update uses `MonoFull`; shared `PARTIALS_BEFORE_FULL` = 10 |
 | Same-card status or orientation redraw | `Partial` while the baseline is valid and the budget remains; otherwise `MonoFull` |
 
-The shared board-crate `display::mono_full_due(mono_ready, partials)`
-requires `MonoFull` when the mono baseline is absent or ten partials
-have accumulated. Embassy-debug uses this policy for
-navigation, sleep notices, same-card status updates and orientation
-remaps. Target marks receive a full white clear first when due.
-Every partial increments the counter; each full refresh resets it.
-There is no same-card exemption.
+The board controller `display::panel::OtpPanel` uses
+`display::mono_full_due` for navigation, sleep notices, status updates,
+and orientation remaps. It checks both plane lengths before accessing
+the panel. Target marks receive a full white clear first when due.
+An update counts toward the budget and produces a completion stamp
+after its RAM writes, BUSY pulses and sleep command succeed. Each
+completed full refresh resets the counter.
 
 This follows the current M5Stack product-page recommendation
 ([PaperMono](https://docs.m5stack.com/en/core/PaperMono),
@@ -108,11 +108,16 @@ X-decrement `0x02` and `0xD7`.
 
 ## IMU-driven UI rotation
 
-The Embassy image's `orient` feature draws upright in `PageRotation` page
-space and maps into the fixed USB-C-down 480×800 framebuffer via
-`page_to_framebuffer`. Face-up / face-down keep the last
-in-plane page. BMI270 axis→pose: Lite USB-C down = −X
-([sensors.md](sensors.md)).
+The Embassy image's `orient` feature draws upright in `PageRotation`
+page space. `set_gray_page` maps pixels into the fixed USB-C-down
+framebuffer, and the OTP controller packs each row for gray, monochrome,
+or inverted sync. Host fixtures check both gray planes and the
+monochrome bytes in all four page rotations. Face-up and face-down keep
+the last in-plane page. The BMI270 axis mapping has been observed on
+`C153-Lite`. [Sensors](sensors.md#bmi270).
+
+Sticky's duplicate-refresh observation applies to Sticky hardware.
+Record equivalent PaperMono evidence by SKU if the behavior recurs.
 
 ## SPI clock
 
@@ -124,12 +129,20 @@ Do not assume a 10 MHz limit without measurement on this product.
 
 ## BUSY / standby
 
-Sheet: BUSY **high** = do not send a command; idle / done is
-low. Deep sleep is opcode **0x10** with `A[1:0] = 11`; BUSY
-stays high; exit needs **HWRESET**.
+Catalog `ssd1677` Rev 1.0, Table 7-1 “Deep Sleep mode”
+specifies BUSY high during Deep Sleep and hardware reset to wake.
+The M5Stack OTP example uses the Mode 1 parameter. The
+[source comparison](sources.md#conflicts) records the encodings.
 
-Idle level on a physical unit, and whether a Seeed-style
-analog-off standby recovers without that reset:
+Embassy confirms idle before Master Activation and requires GPIO18
+to rise within 100 ms and fall within 15 s after the rise. Each
+`MonoFull` stage must complete its own pulse. A BUSY timeout or SPI,
+DC, CS, or reset failure ends the sequence and invalidates the
+monochrome baseline. Recovery first waits for idle, then resets and
+rebuilds with `MonoFull` on the next monochrome paint. The established
+deep-sleep path wakes directly with hardware reset.
+
+Physical BUSY timing and failure recovery by SKU:
 [nyc-otp-busy](../resources/not-yet-confirmed.md#nyc-otp-busy).
 UserDemo `hal_display.cpp` names analog-off as
 `writeCommand(0x22)` / `0x03` then Master Activation `0x20`,
@@ -155,10 +168,11 @@ partials keep RAM. Sequences:
 | Mono full | `0xF8` then `0x14` | Invert-sync first, then Mode 1 with **both** planes. Rebuilds the partial baseline |
 | 4-gray full | `0xD7` | Both planes. After this, rebuild mono with `refresh_mono_full` before any `0xFF` |
 
-Lite silicon for those three rows:
-[measure.md](measure.md). First boot loads white into both
-planes **without** Master Activation, then a partial (no
-full-screen flash).
+Panel behavior observed on `C153-Lite` is in
+[measure.md](measure.md#shared-peripherals). The OTP example loads
+a white baseline at its own boot before its first visible partial.
+The Embassy image initializes its first monochrome card with
+`MonoFull`.
 
 **M5GFX LUT modes** — official HTML heading **M5GFX LUT
 Refresh Speed** on both product pages

@@ -27,9 +27,9 @@ Do not open a port unless a human asked. Silicon facts live in
 | `restore-factory-firmware` | yes | `write_bin` of **that unit's** original, or `--capture SLUG`. Requires `--yes`. Full image at `0x0`, or `--part LABEL`. Never a full-chip erase |
 | `flash-app` | yes | `write_bin` of `--image FILE` (a `save-image` payload, not an ELF) into snapshot **`factory`** only. Requires `--yes` and a matching original or `--capture`. `--force` may bypass original identity for copied originals only when all local originals match live flash size and agree on factory offset and size; it cannot combine with `--capture`. Both SKUs use `0x10000` / `0xF00000`. Flasher stays in bootloader; short-press red to run. Never a caller-chosen offset, never `espflash flash`, never erase |
 | `vet-idle-log` | no | Idle grammar: `hello image=` / `sku=`, at least one `hb`, no `mac`, no `edge`, idle `btn_a=1 btn_b=1`. `--image embassy-debug` for the Embassy image. `--allow-activity` for a busy capture. Parse lives in `papermono-log`. There is no `learn-uart` |
-| `ci` | no | Host + firmware clippy: fmt, host clippy/test, `cargo +esp clippy -p simple-debug-fw` (default, `--features c153`, pruned `lite`, `--all-features`), `embassy-debug-fw` (default, `--features c153`, pruned `lite`, `--all-features`, `--no-default-features`, then `touch` / `c153,touch` / `mic` / `panel` / `touch,radio` / `touch,sleep` / `touch,panel,orient` with `--no-default-features`), rumdl, machete, audit. Needs esp toolchain |
+| `ci` | no | Formatting, host Clippy and tests, the [Xtensa Clippy matrix](../../../../xtask/src/ci.rs), Markdown, dependency usage, and RustSec. `--release-firmware` adds link, package, and validation for the default and `lite` variants of both firmware packages |
 | `monitor` | yes | USB-Serial/JTAG listen at 115200 via usbfs CDC (no ACM TTY, no `--acm-tty`). Needs the [usbfs udev rule](#usbfs-udev-for-monitor). After a listen, ACM may be gone; `--port /dev/bus/usb/BBB/DDD` from `lsusb` still works. `--reset` is in `--help` as **do not use**: Lite live DTR/RTS left CDC silent. Short-press red. Not download |
-| `build-fw` | no | Host-only. `cargo +esp` (`--locked`) then `espflash save-image --flash-size 16mb`. IMAGE is `simple-debug` or `embassy-debug` (default C153, or `--no-default-features --features lite` for C153-Lite). ELF and `.bin` under `target/xtensa-esp32s3-none-elf/release-fw/` |
+| `build-fw` | no | Host-only. Locked `cargo +esp metadata` resolves the target directory, including `CARGO_TARGET_DIR`. Build, package with `espflash save-image`, and check the ESP32-S3 application against the measured 15 MiB `factory` partition. ELF and validated `.bin` land under `xtensa-esp32s3-none-elf/release-fw/` in the target directory |
 | `encode-assets` | no | Host-only. Rasterize and pack SVG line art into 1bpp firmware bitmaps (`ferris.1bpp`, `ferris-inv.1bpp`) and record SHA-256 in `ferris-happy-line-art.svg.sha256` |
 
 ```shell
@@ -48,10 +48,10 @@ cargo xtask detect-connected
 #   --features touch,mic,radio
 # cargo xtask flash-app --image target/xtensa-esp32s3-none-elf/release-fw/simple-debug.bin --yes --capture stock-lite
 # cargo xtask flash-app --image target/xtensa-esp32s3-none-elf/release-fw/embassy-debug.bin --yes --force
-# cargo xtask flash-app --image target/xtensa-esp32s3-none-elf/release-fw/embassy-debug.bin --yes --force
 # cargo xtask vet-idle-log --input idle-simple.log
 # cargo xtask encode-assets
 # cargo xtask ci
+# cargo xtask ci --release-firmware
 # cargo xtask monitor --for 20 --output idle-simple.log
 ```
 
@@ -60,6 +60,25 @@ payload; run `cargo xtask build-fw` first. `--force` is for an
 already-copied original when the device identity does not match; it
 still requires all originals to match live flash size and agree on
 factory geometry.
+
+## GitHub Actions
+
+The [CI workflow](../../../../.github/workflows/ci.yml) runs checksum-pinned
+`actionlint` with ShellCheck before installing the toolchains. The
+`Host and Xtensa` job runs the full host and Xtensa gate on pull requests.
+Pushes to `main` and manual dispatch also install the pinned `espflash`
+binary and pass `--release-firmware`. Each application is validated before
+the next feature variant can replace its output. The log reports bytes used
+and free in the stock factory partition.
+
+### Maintainer review
+
+- Check that the rule protecting `main` requires pull requests and the
+  `Host and Xtensa` status check, blocks force pushes, and restricts
+  deletion. [GitHub ruleset options](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
+- Verify that a failed workflow run sends a notification to the maintainers
+  who handle CI failures. Confirm the configured subscription and delivery
+  destination against an actual failure. [GitHub Actions notifications](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)
 
 ## Intentional xtask scope exclusions
 

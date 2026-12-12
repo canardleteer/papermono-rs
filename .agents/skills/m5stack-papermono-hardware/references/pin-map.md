@@ -137,22 +137,17 @@ sink, no PD controller in the extract.
 
 ## Lite leftover pads
 
-Official HTML **PinMap** and product comparison: Lite has no
-NFC and no LoRa modules (those headings exist only on the
-`C153` page). The Lite V0.6.2 schematic still **draws**
-Stamp LoRa-1262 and RFID/NFC blocks (gallery page 05 / PDF).
-The extract names SX1262, ST25R3916, `PYB_NFC_EN`, and LoRa
-SPI nets. Lite page-05 extract also says `PYB_NFC_EN is a
-spare GPIO pin`. Gallery still **draws** the RFID and Stamp
-blocks. That is not DNP.
-**C153-Lite idle.** GPIO5 / GPIO6 / GPIO21 as
-inputs (no pull, not driven): CDC
-`leftover lora_irq=0 nfc_irq=0 sx_busy=0`. Do not drive
-those nets as extra GPIO until
+The C153-Lite V0.6.2 [HMI schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1268/PaperMono-Lite_PRJ_V0.6.2_20260522_page_05.png)
+marks the RFID and Stamp LoRa-1262 blocks `NC` and labels
+`PYB_NFC_EN` as a spare GPIO. This agrees with the module
+omissions in the C153-Lite [PinMap](https://docs.m5stack.com/en/core/PaperMono-Lite#pinmap).
+Physical routing to unused pads remains open. On the observed
+`C153-Lite`, GPIO5, GPIO6, and GPIO21 sampled low as inputs
+without internal pulls. Keep those pads undriven while the
 [nyc-lite-nfc-pads](../resources/not-yet-confirmed.md#nyc-lite-nfc-pads)
 /
 [nyc-lite-lora-pads](../resources/not-yet-confirmed.md#nyc-lite-lora-pads)
-close.
+measurements are open.
 
 The C153 NFC driver decodes smart-card responses in `st25r3916` using
 `ctap-types`, `cbor-smol` and bounded `heapless` buffers. The firmware uses
@@ -160,11 +155,10 @@ the ST25R3916 identity on system I2C for SKU detection.
 
 ## Shared panel policy
 
-Shared panel policy lives in `m5stack-papermono-lite::display`:
-`mono_full_due` requires OTP `MonoFull` after ten partials or when the
-mono baseline is missing, including same-card status/orientation redraws.
-The nets above are unchanged; [display.md](display.md) records the policy
-and remaining physical confirmation.
+The shared `display::panel::OtpPanel` sequences SPI2 and samples
+EINK_BUSY on GPIO18. It requests hardware reset through M5IOE1
+`PYG5`. After a failed update, recovery waits for GPIO18 to
+indicate idle before resetting. [Display policy](display.md).
 
 ## LoRa session ownership
 
