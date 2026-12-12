@@ -54,6 +54,10 @@ refresh. CDC prints `imu pose=` with raw XYZ. On `C153-Lite`,
 USB-C down is −X. Without `orient`, the UI stays
 USB-C-down portrait.
 
+If a refresh fails, USB serial reports `panel_error`. Use BUTTON A or B
+to navigate to another card. A successful monochrome redraw after a panel
+failure uses a full refresh to rebuild the baseline.
+
 First-time toolchain and snapshot:
 [docs/getting-started.md](../../docs/getting-started.md).
 

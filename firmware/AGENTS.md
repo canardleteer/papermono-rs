@@ -142,6 +142,12 @@ Call site is `m5stack-papermono-lite::display::OtpRefresh`.
 No MCU LUT. Do not stamp `RefreshMode` / `epd_*`. What to
 do:
 [display.md](../.agents/skills/m5stack-papermono-hardware/references/display.md).
+
+`display::panel::OtpPanel` requires a BUSY rise and fall after each
+Master Activation, including both stages of `MonoFull`. On a timeout or
+transport error, the firmware reports `panel_error` on CDC and keeps
+physical navigation available. Recovery observes idle before resetting
+and reestablishes the monochrome baseline before any partial update.
 What not to do:
 [safety.md](../.agents/skills/m5stack-papermono-hardware/references/safety.md).
 

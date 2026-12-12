@@ -46,6 +46,8 @@ pub enum WalkEnd {
     AbortPrev,
     /// Walk was aborted by pressing BUTTON B (switch to next card).
     AbortNext,
+    /// SPI, reset or BUSY failure prevented the required target paint.
+    PaintFailed,
 }
 
 /// Outcome of an individual target evaluation.
@@ -60,7 +62,8 @@ enum Outcome {
     Timeout(u16, u16),
 }
 
-/// Executes the full interactive touch walk across all calibration targets.
+/// Scores each system-I2C touch sample after its SPI2 target paint completes.
+/// A refresh failure returns to card navigation without scoring that target.
 pub async fn walk(
     i2c: &mut SysI2c,
     panel: &mut Panel,
@@ -71,8 +74,10 @@ pub async fn walk(
 ) -> WalkEnd {
     for id in 0..=LAST_ID {
         let (kind, tx, ty, r, mark) = scene(id);
+        if panel.paint(i2c, mark, busy).await.is_err() {
+            return WalkEnd::PaintFailed;
+        }
         cdc::touch_target(id, kind, tx, ty, r);
-        panel.paint(i2c, mark, busy).await;
         let out = if id < SLIDE_X_ID {
             wait_dot(i2c, btn_a, btn_b, tp, id, tx, ty).await
         } else {
@@ -82,19 +87,21 @@ pub async fn walk(
             Outcome::Hit(x, y, d) => cdc::touch_verdict(id, "hit", x, y, tx, ty, d),
             Outcome::AbortA(x, y) => {
                 cdc::touch_verdict(id, "abort=btn_a", x, y, tx, ty, 0);
-                panel.paint(i2c, Mark::Blank, busy).await;
+                let _ = panel.paint(i2c, Mark::Blank, busy).await;
                 return WalkEnd::AbortPrev;
             }
             Outcome::AbortB(x, y) => {
                 cdc::touch_verdict(id, "abort=btn_b", x, y, tx, ty, 0);
-                panel.paint(i2c, Mark::Blank, busy).await;
+                let _ = panel.paint(i2c, Mark::Blank, busy).await;
                 return WalkEnd::AbortNext;
             }
             Outcome::Timeout(x, y) => cdc::touch_verdict(id, "abort=timeout", x, y, tx, ty, 0),
         }
     }
-    panel.paint(i2c, Mark::Blank, busy).await;
-    WalkEnd::Done
+    match panel.paint(i2c, Mark::Blank, busy).await {
+        Ok(()) => WalkEnd::Done,
+        Err(_) => WalkEnd::PaintFailed,
+    }
 }
 
 /// Generates the geometric descriptor and drawing mark for target `id`.

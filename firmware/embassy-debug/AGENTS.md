@@ -68,6 +68,12 @@ SW reset on partial wake. Do not stamp `epd_*` or `otp_fast`.
 Do not send `Partial` after `GrayFull` without `MonoFull`.
 Do not start a new waveform while BUSY is high.
 
+The board driver requires each Master Activation to complete its BUSY
+pulse before the next panel command. A timeout or transport failure
+invalidates the baseline and emits `panel_error`. Keep physical button
+navigation available. A successful paint is required to score a touch
+target, enter light sleep, or launch a radio action from the glass.
+
 Eleven cards: splash Ferris + `papermono-rs`, lora_scan
 (US915 LoRa channel energy sweeper + packet detection
 across 104 slots; touch `[ START SCAN ]`), lora (Stamp

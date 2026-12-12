@@ -14,3 +14,6 @@ Panel updates are dispatched through `OtpRefresh` with options for `GrayFull`,
 `MonoFull`, and `Partial`. This driver does not implement custom MCU lookup
 tables via command 0x32, relying instead on the factory OTP waveforms programmed
 directly into the display controller.
+
+Command and RAM transfers release chip select on errors. The
+`m5stack-papermono-lite` board crate handles BUSY, reset, and baseline recovery.
