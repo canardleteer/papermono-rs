@@ -75,6 +75,17 @@ pub fn run(repo_root: &Path, release_firmware: bool) -> Result<(), Error> {
         "embassy-debug-fw",
         &["--no-default-features", "--features", "touch,panel,orient"],
     )?;
+    for features in [
+        "sleep-cpu-powerdown",
+        "ble-modem-sleep",
+        "lite,sleep-cpu-powerdown,ble-modem-sleep",
+    ] {
+        fw_clippy(
+            repo_root,
+            "embassy-debug-fw",
+            &["--no-default-features", "--features", features],
+        )?;
+    }
 
     require_on_path("rumdl", "cargo install rumdl")?;
     step(repo_root, "rumdl", &["check"])?;

@@ -178,4 +178,14 @@ off, and the glass displays "sleeping, press A or B for 1 second to restart".
 Hold BUTTON A or B about 1 s to wake up; the lamp and red LED turn back on and
 the prior card is restored.
 
+## Optional build settings
+
+Use the same button gestures with `sleep-cpu-powerdown`. The
+`ble-modem-sleep` feature lets the BLE controller sleep between its own
+events. Wi-Fi flash placement is a separate HAL build setting that frees
+internal RAM. Build the variant for your board using the
+[Embassy build settings](../../docs/dependencies.md#optional-embassy-build-settings).
+Wake, pairing, and radio performance for these options are open hardware
+checks for C153 and C153-Lite.
+
 Agent flash contract: [AGENTS.md](AGENTS.md).

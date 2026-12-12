@@ -88,6 +88,21 @@ The Embassy `sleep` feature uses ESP32-S3 light sleep. Observed on
 - **Power button:** Short press (~0.25 s) during light sleep resets into a
   clean cold boot.
 
+### Optional ESP32-S3 sleep settings
+
+`sleep-cpu-powerdown` installs the HAL's CPU retention DMA buffer in
+bootloader-reclaimed RAM for Button A light sleep. The GPIO2 and GPIO3
+wake paths, PMIC frontlight and red LED, and SSD1677 sleep notice use the
+interactive path above. The saved CPU state restores on wake.
+[HAL CPU retention](https://github.com/esp-rs/esp-hal/pull/6288).
+
+`ble-modem-sleep` lets the controller sleep on the existing ESP32-S3 BLE
+clock. The controller can request a wake, and the interactive UI still
+qualifies wake from the observed button level. Measure resume and current
+for each SKU and check BLE behavior with both options enabled.
+[esp-radio BLE modem sleep](https://github.com/esp-rs/esp-hal/pull/6376).
+[Sleep measurements](../resources/not-yet-confirmed.md#nyc-sleep-current).
+
 ## Charger (IP2315)
 
 I2C 7-bit `0x75` (sheet 8-bit write `0xEA` / read `0xEB`),

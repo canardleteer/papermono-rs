@@ -37,7 +37,7 @@ that message. The always-on copy of that gate is the root
    [firmware-snapshot-management.md](../../../docs/firmware-snapshot-management.md).
 2. **Rust** — [references/rust.md](references/rust.md). Chip
    crates, `docs/API-RULES.md`, `docs/CRATES.md`, Xtensa
-   `build-fw`.
+   `build-fw`, Embassy sleep options and Wi-Fi flash placement.
 3. **Layout** — [references/layout.md](references/layout.md).
    Workspace paths, clap/espflash/MSRV, lockfile. Splash
    Ferris (SVG + 1bpp) lives under

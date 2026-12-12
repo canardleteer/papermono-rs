@@ -27,13 +27,15 @@
 //! and [Embassy Book](https://embassy.dev/book/).
 
 use core::cell::RefCell;
+#[cfg(feature = "c153")]
+use core::mem::DropGuard;
 use core::sync::atomic::{AtomicBool, AtomicI16, AtomicI8, AtomicU32, AtomicU8, Ordering};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
 #[cfg(feature = "c153")]
 use embassy_time::{Duration, Instant, Timer};
 #[cfg(feature = "c153")]
-use esp_hal::gpio::{Input, Output};
+use esp_hal::gpio::{Event, Input, Output};
 #[cfg(feature = "c153")]
 use esp_hal::spi::master::Spi;
 #[cfg(feature = "c153")]
@@ -930,15 +932,14 @@ pub async fn listen_rx(
     // The UI task awaits this bounded session, so it cannot poll FT6336G touch
     // coordinates while LoRa owns the radio. Latch the active-low GPIO4 edge
     // instead; this needs no system-I2C transaction during reception.
-    tp.clear_interrupt();
-    tp.listen(esp_hal::gpio::Event::FallingEdge);
+    let touch_irq = arm_touch_stop(tp);
 
     // 5. Polling window (up to 60 seconds: 1200 x 50 ms):
     let mut received = None;
     let mut preview_buf = [0; 4];
     for _ in 0..1200 {
         Timer::after(Duration::from_millis(50)).await;
-        if btn_a.is_low() || btn_b.is_low() || tp.is_low() || tp.is_interrupt_set() {
+        if btn_a.is_low() || btn_b.is_low() || touch_irq.is_low() || touch_irq.is_interrupt_set() {
             break;
         }
         match sx.poll_receive(&mut preview_buf).await {
@@ -948,8 +949,7 @@ pub async fn listen_rx(
             }
             Ok(ReceivePoll::Pending | ReceivePoll::Rejected { .. }) => {}
             Ok(ReceivePoll::Timeout { .. }) | Err(_) => {
-                tp.unlisten();
-                tp.clear_interrupt();
+                drop(touch_irq);
                 report_failure(
                     &sx,
                     papermono_log::LoraPhase::Startup,
@@ -960,8 +960,7 @@ pub async fn listen_rx(
             }
         }
     }
-    tp.unlisten();
-    tp.clear_interrupt();
+    drop(touch_irq);
 
     if let Some((len, pkt_status)) = received {
         crate::beep::tone(80);
@@ -1009,6 +1008,24 @@ pub async fn listen_rx(
             Err(ListenError::SessionFailed)
         }
     }
+}
+
+/// Latches the FT6336G active-low GPIO4 edge while LoRa owns the UI task.
+///
+/// Clear any old edge before listening so a previous touch cannot stop the
+/// new session. Dropping the guard disables and clears the interrupt, even
+/// if the task's future is cancelled. SX1262 shutdown still requires the
+/// caller to await the radio lifecycle operations.
+#[cfg(feature = "c153")]
+pub(crate) fn arm_touch_stop<'a>(
+    tp: &'a mut Input<'static>,
+) -> DropGuard<&'a mut Input<'static>, impl FnOnce(&'a mut Input<'static>)> {
+    tp.clear_interrupt();
+    tp.listen(Event::FallingEdge);
+    DropGuard::new(tp, |tp| {
+        tp.unlisten();
+        tp.clear_interrupt();
+    })
 }
 
 /// Returns [`ListenError::Unavailable`] on C153-Lite without accessing the

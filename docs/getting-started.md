@@ -187,6 +187,9 @@ generates periodic heartbeats and splash events. Detailed card operations and
 CDC definitions are described in
 [firmware/embassy-debug/README.md](../firmware/embassy-debug/README.md).
 
+For opt-in CPU power-down, BLE modem sleep, and Wi-Fi flash placement,
+use the [Embassy build settings](dependencies.md#optional-embassy-build-settings).
+
 Monitoring requires proper usbfs udev permissions. Recapturing over native CDC
 should rely on manual reset rather than serial control lines.
 

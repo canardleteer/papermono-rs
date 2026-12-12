@@ -59,6 +59,9 @@ use crate::ioe::SysI2c;
 use crate::panel::{Panel, PanelError};
 use crate::share;
 use crate::targets::{self, WalkEnd};
+use crate::timing::cdc_timestamp;
+#[cfg(feature = "orient")]
+use crate::timing::PeriodicDeadline;
 use crate::touch_bus::{self, LampSlide, VolumeSlide};
 
 /// Framebuffer container holding dual 1bpp planes for 4-gray rendering.
@@ -190,7 +193,6 @@ pub async fn run(
 
         let ctx = NavContext {
             scene,
-            auto_refresh_ms: (scene == Scene::Legend).then_some(LEGEND_AUTO_REFRESH_MS),
             ble_watch_rev: drawn_revs
                 .as_ref()
                 .filter(|_| scene == Scene::Bluetooth)
@@ -251,7 +253,6 @@ pub async fn run(
 /// Contextual configuration and dynamic telemetry watch revisions for card navigation polling.
 struct NavContext {
     scene: Scene,
-    auto_refresh_ms: Option<u32>,
     ble_watch_rev: Option<u32>,
     wifi_watch_rev: Option<u32>,
     /// Enables on-screen actions after a confirmed paint of this scene.
@@ -302,10 +303,10 @@ async fn monitor_buttons_during_paint(
     let mut prev_b = btn_b.is_high();
     let mut a_down: Option<Instant> = None;
     let mut a_held = false;
-    let mut t_ms = 0_u32;
+    let started = Instant::now();
     loop {
         Timer::after(Duration::from_millis(NAV_POLL_MS.into())).await;
-        t_ms = t_ms.saturating_add(NAV_POLL_MS);
+        let sampled_at = Instant::now();
         let now_a = btn_a.is_high();
         let now_b = btn_b.is_high();
         share::BTN_A.store(now_a, core::sync::atomic::Ordering::Relaxed);
@@ -313,7 +314,7 @@ async fn monitor_buttons_during_paint(
 
         if now_a != prev_a || now_b != prev_b {
             cdc::edge(&Edge {
-                t_ms,
+                t_ms: cdc_timestamp(sampled_at.duration_since(started).as_millis()),
                 btn_a: (now_a != prev_a).then_some((prev_a, now_a)),
                 btn_b: (now_b != prev_b).then_some((prev_b, now_b)),
             });
@@ -321,12 +322,12 @@ async fn monitor_buttons_during_paint(
 
         // Detect BUTTON A long press for sleep
         if prev_a && !now_a {
-            a_down = Some(Instant::now());
+            a_down = Some(sampled_at);
             a_held = false;
         }
         if let Some(start) = a_down {
             if !now_a {
-                let duration = Instant::now().duration_since(start);
+                let duration = sampled_at.duration_since(start);
                 #[cfg(feature = "sleep")]
                 if duration >= Duration::from_millis(BUTTON_HOLD_SLEEP_MS.into())
                     && pending_nav.is_none()
@@ -447,17 +448,20 @@ async fn wait_nav(
     let mut prev_b = btn_b.is_high();
     let mut a_down: Option<Instant> = None;
     let mut a_held = false;
-    let mut t_ms = 0_u32;
+    let started = Instant::now();
+    let legend_refresh_at = (ctx.scene == Scene::Legend)
+        .then(|| started + Duration::from_millis(LEGEND_AUTO_REFRESH_MS.into()));
     let mut button_touch_down = false;
     #[cfg(feature = "orient")]
-    let mut imu_since_ms = 0_u32;
+    let mut imu_poll = PeriodicDeadline::new(IMU_POLL_MS, IMU_POLL_MS);
     #[cfg(feature = "orient")]
-    let mut imu_report_ms = 0_u32;
+    let mut imu_report = PeriodicDeadline::new(IMU_REPORT_MS, IMU_REPORT_MS);
     #[cfg(feature = "orient")]
     let mut pending_page: Option<PageRotation> = None;
     #[cfg(feature = "orient")]
     let mut pending_count = 0_u8;
     loop {
+        let sampled_at = Instant::now();
         let now_a = btn_a.is_high();
         let now_b = btn_b.is_high();
         share::BTN_A.store(now_a, core::sync::atomic::Ordering::Relaxed);
@@ -466,7 +470,7 @@ async fn wait_nav(
 
         if now_a != prev_a || now_b != prev_b {
             cdc::edge(&Edge {
-                t_ms,
+                t_ms: cdc_timestamp(sampled_at.duration_since(started).as_millis()),
                 btn_a: (now_a != prev_a).then_some((prev_a, now_a)),
                 btn_b: (now_b != prev_b).then_some((prev_b, now_b)),
             });
@@ -474,12 +478,12 @@ async fn wait_nav(
 
         // Detect BUTTON A long press for audio test or sleep.
         if prev_a && !now_a {
-            a_down = Some(Instant::now());
+            a_down = Some(sampled_at);
             a_held = false;
         }
         if let Some(start) = a_down {
             if !now_a {
-                let duration = Instant::now().duration_since(start);
+                let duration = sampled_at.duration_since(start);
                 #[cfg(feature = "sleep")]
                 if duration >= Duration::from_millis(BUTTON_HOLD_SLEEP_MS.into()) {
                     return Some(Nav::Sleep);
@@ -761,11 +765,10 @@ async fn wait_nav(
                         // The scanner takes over this UI task between channel
                         // polls, so latch a short GPIO4 touch edge while the
                         // screen still shows [ STOP SCAN ].
-                        tp.clear_interrupt();
-                        tp.listen(esp_hal::gpio::Event::FallingEdge);
+                        let touch_irq = crate::lora::arm_touch_stop(tp);
 
                         // Run continuous scan sweeps across the 104 channels:
-                        while crate::lora::run_scan_sweep(i2c, btn_a, btn_b, tp).await {
+                        while crate::lora::run_scan_sweep(i2c, btn_a, btn_b, &touch_irq).await {
                             draw::render(
                                 ctx.scene,
                                 &mut planes.bw,
@@ -779,15 +782,14 @@ async fn wait_nav(
                                 .is_err()
                                 || btn_a.is_low()
                                 || btn_b.is_low()
-                                || tp.is_low()
-                                || tp.is_interrupt_set()
+                                || touch_irq.is_low()
+                                || touch_irq.is_interrupt_set()
                             {
                                 break;
                             }
                         }
 
-                        tp.unlisten();
-                        tp.clear_interrupt();
+                        drop(touch_irq);
 
                         crate::lora::set_scanning(false);
 
@@ -821,15 +823,12 @@ async fn wait_nav(
 
         #[cfg(feature = "orient")]
         {
-            imu_since_ms = imu_since_ms.saturating_add(NAV_POLL_MS);
-            imu_report_ms = imu_report_ms.saturating_add(NAV_POLL_MS);
-            if imu_since_ms >= IMU_POLL_MS {
-                imu_since_ms = 0;
+            let elapsed_ms = Instant::now().duration_since(started).as_millis();
+            if imu_poll.take_due(elapsed_ms) {
                 if let Ok(sample) = imu::read_accel(i2c) {
                     let pose = imu::classify(sample.x, sample.y, sample.z);
                     let pose_token = pose.map_or("none", imu::Orientation::as_str);
-                    if imu_report_ms >= IMU_REPORT_MS {
-                        imu_report_ms = 0;
+                    if imu_report.take_due(elapsed_ms) {
                         cdc::imu(pose_token, sample.x, sample.y, sample.z);
                     }
                     if let Some(page) = pose.and_then(imu::Orientation::page_rotation) {
@@ -854,17 +853,37 @@ async fn wait_nav(
             }
         }
 
-        t_ms = t_ms.saturating_add(NAV_POLL_MS);
-        if let Some(timeout) = ctx.auto_refresh_ms {
-            if t_ms >= timeout {
-                return Some(Nav::Refresh);
-            }
+        if legend_refresh_at.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Some(Nav::Refresh);
         }
         Timer::after(Duration::from_millis(NAV_POLL_MS.into())).await;
     }
 }
 
-/// Transitions the system into light sleep after drawing the sleep screen, and waits for a 1-second hold on Button A or B to wake.
+/// Installs the ESP32-S3 CPU retention DMA buffer once before the UI starts.
+///
+/// The buffer lives in zeroed, bootloader-reclaimed internal RAM and is
+/// owned by the HAL for the rest of the boot. If the HAL rejects it, report
+/// the error on CDC and return the driver for ordinary Button A light sleep.
+#[cfg(feature = "sleep-cpu-powerdown")]
+pub(crate) fn install_cpu_retention(mut lpwr: LowPower<'static>) -> LowPower<'static> {
+    use esp_hal::rtc_cntl::CpuRetentionStorage;
+
+    /// Storage reachable by the ESP32-S3's CPU retention DMA during light sleep.
+    #[esp_hal::ram(reclaimed, unstable(zeroed))]
+    static CPU_RETENTION: CpuRetentionStorage = CpuRetentionStorage::new();
+
+    if let Err(error) = lpwr.install_cpu_retention_memory(CPU_RETENTION.take()) {
+        esp_println::println!(
+            "{}: sleep_cpu_retention error={error}",
+            papermono_log::LOG_PREFIX
+        );
+    }
+    lpwr
+}
+
+/// Transitions the system into light sleep after drawing the sleep screen,
+/// and waits for a one-second hold on Button A or B to wake.
 #[cfg(feature = "sleep")]
 #[allow(clippy::too_many_arguments)]
 async fn enter_sleep(
@@ -905,8 +924,10 @@ async fn enter_sleep(
     let _ = btn_b.apply_wakeup_config(&config);
 
     // 5. Sleep loop: sleep until low level on Button A or B, then qualify with 1-second hold.
-    const WAKE_HOLD_MS: u32 = 1_000;
-    const POLL_MS: u32 = 10;
+    /// Required observed hold on either active-low wake button.
+    const WAKE_HOLD: Duration = Duration::from_secs(1);
+    /// Time between input samples while qualifying a wake.
+    const WAKE_POLL: Duration = Duration::from_millis(10);
     loop {
         btn_a.listen(Event::LowLevel);
         btn_b.listen(Event::LowLevel);
@@ -918,16 +939,16 @@ async fn enter_sleep(
         btn_a.clear_interrupt();
         btn_b.clear_interrupt();
 
-        // Evaluate hold duration: must stay low for at least WAKE_HOLD_MS.
-        let mut held_ms = 0_u32;
+        // Qualify a wake only while a button is still held. A BLE wake or a
+        // refused sleep goes through the same release and yield before retry.
+        let wake_deadline = Instant::now() + WAKE_HOLD;
         let mut confirmed = false;
         while btn_a.is_low() || btn_b.is_low() {
-            Timer::after(Duration::from_millis(POLL_MS.into())).await;
-            held_ms = held_ms.saturating_add(POLL_MS);
-            if held_ms >= WAKE_HOLD_MS {
+            if Instant::now() >= wake_deadline {
                 confirmed = true;
                 break;
             }
+            Timer::after(WAKE_POLL).await;
         }
 
         if confirmed {

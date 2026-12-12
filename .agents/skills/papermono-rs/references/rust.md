@@ -74,6 +74,20 @@ Lite factory is `0x10000`. After `flash-app`, short-press red.
 Ship a **16 MB-aware** table. Do not assume arbitrary partition
 offsets or 32 MB geometry.
 
+### Embassy build options and timing
+
+`sleep-cpu-powerdown` uses the HAL's CPU retention in the existing Button A
+light-sleep flow. `ble-modem-sleep` configures the BLE controller at startup.
+Both features are off by default. Build and link each feature separately
+and together for C153 and C153-Lite to check memory layout. Use separate
+`CARGO_TARGET_DIR` values to compare HAL Wi-Fi fast-path placement.
+[Build commands](../../../../docs/dependencies.md#optional-embassy-build-settings).
+
+Heartbeat, Legend battery refresh, and IMU scheduling use Embassy
+monotonic time. Sample only once after a slip and resume the periodic
+cadence. The same timing arithmetic is checked on the host by
+[`embassy_timing.rs`](../../../../xtask/tests/embassy_timing.rs).
+
 ## Datasheet catalog vs crates
 
 | Catalog id | Crate | Notes |

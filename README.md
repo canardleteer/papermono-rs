@@ -107,6 +107,7 @@ The default firmware detects board hardware at startup and operates PaperMono
   - [quick install](./docs/getting-started.md#path-a--without-embassy-simple-debug)
 - [embassy-rs](./firmware/embassy-debug)
   - [quick install](./docs/getting-started.md#path-b--with-embassy-embassy-debug)
+  - [optional sleep and Wi-Fi builds](./docs/dependencies.md#optional-embassy-build-settings)
 
 The Embassy image uses panel OTP waveforms. After ten partial updates, the
 next monochrome redraw performs a full clearing refresh, including updates

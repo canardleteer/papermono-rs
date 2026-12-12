@@ -146,6 +146,13 @@ the current firmware on both SKUs. Characterize Wi-Fi output with the
 configured ceiling. [Hardware observations](../references/measure.md#shared-peripherals)
 and [RF sources](../references/sources.md#wi-fi-transmit-power).
 
+For each SKU, compare the baseline with BLE modem sleep and Wi-Fi fast-path
+flash placement individually. Check advertising, passkey pairing from a
+phone or PC, and reconnection. Repeat survey and SoftAP while BLE is
+advertising and while paired. Record survey duration, DHCP and JSON HTTP
+results, and `wifi_http` on CDC alongside the build settings.
+[Build settings](../../../../docs/dependencies.md#optional-embassy-build-settings).
+
 ### nyc-gpio0-strap
 
 Meter or scope GPIO0 vs `CHIP_PU` during a button reset and
@@ -159,6 +166,13 @@ Meter **battery** current at L0 (`shutdown`), L1 retain, L2
 Needs a current meter on the battery path (case open or a
 battery lead). A USB wattmeter does not close this.
 [power-and-sleep.md](../references/power-and-sleep.md).
+
+For each SKU, compare default Button A light sleep with CPU power-down
+and with both sleep options enabled. Verify that a short tap returns to
+sleep, that either button held for about one second resumes the prior
+card, and that frontlight duty and the red LED recover. Record USB-Serial/JTAG
+behavior, wake latency with the hold reported separately, and battery
+current with USB disconnected.
 
 ### nyc-power-button
 
@@ -324,6 +338,9 @@ startup. Exercise mismatch/readback failure and successful recovery with
 controlled faults, including an interrupted operation followed by a new card
 action. Do not infer failure-path behavior from a successful receive. Digital
 control confirmation remains distinct from RF-path validation.
+Stop a receive window and a sweep with a short touch. Verify that normal
+touch actions resume and that each radio action can start again after
+cleanup.
 
 ### nyc-lora-tx-power
 
