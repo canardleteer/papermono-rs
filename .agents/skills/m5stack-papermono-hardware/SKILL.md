@@ -355,6 +355,7 @@ that probe succeeds. Mic, SD, and LoRa init stay deferred.
 | FT6336G address and active area | [references/touch.md](references/touch.md) |
 | IMU, RTC, mic, RGB | [references/sensors.md](references/sensors.md) |
 | Buttons, buzzer, SD, USB-C | [references/input-storage.md](references/input-storage.md) |
+| ESP32-S3 Wi-Fi transmit ceiling | [references/sources.md](references/sources.md#wi-fi-transmit-power) |
 | USB, flash geometry, PSRAM | [references/flashing.md](references/flashing.md) |
 | Rust stacks (not a host toolchain) | [references/rust.md](references/rust.md) |
 | Vendor C++ / PlatformIO sequences | [references/cpp-platformio.md](references/cpp-platformio.md) |

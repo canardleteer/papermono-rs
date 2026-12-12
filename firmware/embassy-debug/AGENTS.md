@@ -95,9 +95,9 @@ survey runs continuously until touching `[ STOP SURVEY ]`
 
 ## Dependency and entropy contract
 
-This image requires an Espressif compiler based on Rust 1.97. The
+This image requires Xtensa Rust 1.100. The
 [dependency stack](../../docs/dependencies.md) records the published ESP
-family, the approved radio beta and the full TrouBLE/crypto revision pins.
+family, the radio release candidate and the full TrouBLE/crypto revision pins.
 Only `radio` enables crypto: `csprng` registers one ChaCha12 RNG and links
 the AES-128 ECB/CMAC and P-256 ECDH software drivers. Seed it from an
 enabled HAL TRNG, then release both the TRNG and temporary ADC source
@@ -105,6 +105,11 @@ before BLE or Wi-Fi initialization. Unseeded calls fail explicitly.
 Bonds remain RAM-only; passkeys, CDC events and GATT retain their behavior.
 Host tests and link checks do not revalidate pairing/coexistence on either
 SKU; dated results below precede this dependency upgrade.
+
+The ESP32-S3 starts in station mode for passive surveys. Use the shared
+16.5 dBm ceiling at startup and after each change to WPA2 SoftAP or back
+to station mode. If setting SoftAP mode or its limit fails, recover capped
+station mode. Drop the controller if recovery fails.
 
 ## LoRa lifecycle evidence
 

@@ -43,8 +43,8 @@ SSD1677 four-gray LUT. Never GPIO45/46 power latching. Never `bq27xxx`.
 
 The consuming repository records published releases and approved crypto
 pins in [dependencies.md](../../../../docs/dependencies.md). Board/chip
-crates retain Rust 1.88; host tools and simple firmware need 1.95, Embassy
-firmware 1.97. The radio feature registers software AES-128 ECB/CMAC,
+crates retain Rust 1.88. Host tools need 1.95 and both examples require
+Xtensa Rust 1.100. The radio feature registers software AES-128 ECB/CMAC,
 P-256 ECDH and one ChaCha12 RNG. Boot seeds it through an enabled HAL
 TRNG and releases the temporary ADC entropy source before wireless startup.
 These are software contracts, not fresh silicon measurements.

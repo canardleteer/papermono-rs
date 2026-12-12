@@ -53,10 +53,9 @@ file as the only copy.
 
 ## Compiler and crypto stack
 
-Simple firmware requires Rust 1.95; Embassy firmware requires 1.97.
-Use the published ESP HAL 1.2.2 / RTOS 0.4.0 family. `esp-radio`
-1.0.0-beta.1 is the approved release exception. TrouBLE and Embassy crypto
-are pinned by full commit hashes in the manifest; see
+Both examples require Xtensa Rust 1.100. Use the published ESP HAL 1.3.0
+and RTOS 0.5.0 family, including `esp-radio` 1.0.0-rc.0. TrouBLE and Embassy
+crypto use full revision pins in the manifest. See
 [dependencies.md](../docs/dependencies.md).
 
 `radio` alone enables the software AES-128 ECB, AES-128 CMAC and P-256
@@ -65,6 +64,11 @@ from HAL `Trng` with `TrngSource`, then drop the TRNG and its temporary
 ADC entropy source before starting wireless hardware. Unseeded crypto RNG
 access must panic explicitly. Keep bonds in RAM and preserve CDC/GATT/UI
 behavior. The shared glue is tested by `xtask/tests/radio_crypto.rs`.
+
+Apply the shared Wi-Fi ceiling of 16.5 dBm after the controller starts and
+after each station or SoftAP mode change. Confirm the driver accepted the
+limit before marking the hotspot active. The hardware skill records the
+[RF source and verification scope](../.agents/skills/m5stack-papermono-hardware/references/sources.md#wi-fi-transmit-power).
 
 ## LoRa sessions
 

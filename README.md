@@ -16,10 +16,9 @@ The generic [`sx1262-phy`](crates/sx1262-phy) wraps pinned `lora-phy` with
 awaited chip I/O and explicit lifecycle and TX-readiness hooks.
 `simple-debug-fw` and `embassy-debug-fw` are workspace members,
 not default-members.
-Board/chip crates require Rust 1.88; host tools and simple firmware require
-1.95, and Embassy firmware requires an Espressif compiler based on Rust 1.97.
-The [dependency stack](docs/dependencies.md) records releases, crypto pins,
-the approved radio beta, and host verification commands.
+Board/chip crates require Rust 1.88. Host tools require 1.95. Both firmware
+images require Xtensa Rust 1.100. The [dependency stack](docs/dependencies.md)
+records releases, revision pins, and host verification commands.
 
 - Host tools are: `cargo xtask` over `host/papermono-host`.
 - **Read [docs/SAFETY.md](docs/SAFETY.md) before flashing or

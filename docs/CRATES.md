@@ -68,7 +68,7 @@ CDC. [nyc-wifi-ble](not-yet-confirmed.md#nyc-wifi-ble).
 
 | Crate | Use |
 | --- | --- |
-| `esp-radio` 1.0.0-beta.1 (approved release exception) | `wifi` + `ble` + `coex`. WPA2 SoftAP only: precompiled ESP32-S3 blob does not enable WPA3/SAE |
+| `esp-radio` 1.0.0-rc.0 (approved release candidate) | `wifi` + `ble` + `coex`. Passive survey and WPA2 SoftAP are mutually exclusive. The firmware applies a 16.5 dBm driver ceiling. |
 | [`trouble-host` at `866ee711`](https://github.com/embassy-rs/trouble/tree/866ee711c14f9d4011ca7079c5c4af0f64a1f1bb) / [`bt-hci`](https://crates.io/crates/bt-hci) 0.11 | BLE peripheral passkey pairing (and listen-only scan counts). No addresses on CDC |
 | [`embassy-net`](https://crates.io/crates/embassy-net) 0.9.1 | SoftAP IPv4 stack (`192.168.4.1/24`) |
 | [`edge-dhcp`](https://crates.io/crates/edge-dhcp) 0.8 / [`edge-nal`](https://crates.io/crates/edge-nal) / [`edge-nal-embassy`](https://crates.io/crates/edge-nal-embassy) | DHCP server + tiny HTTP JSON on port 80 |
@@ -95,12 +95,12 @@ item alone. Lite SoftAP host-verified 2026-09-04:
 call full-chip erase APIs. `cargo xtask` is clap over
 `papermono-host`.
 
-[`sha2`](https://crates.io/crates/sha2) (0.11.1) for firmware asset
+[`sha2`](https://crates.io/crates/sha2) (0.11.3) for firmware asset
 integrity checking at build time and during `cargo xtask encode-assets`.
 
-Firmware images use published `esp-hal` 1.2.2, `esp-println` 0.18.0,
-`esp-backtrace` 0.20.0 and `esp-bootloader-esp-idf` 0.6.0.
-`embassy-debug-fw` adds published `esp-rtos` 0.4.0. One
+Firmware images use published `esp-hal` 1.3.0, `esp-println` 0.19.0,
+`esp-backtrace` 0.21.0 and `esp-bootloader-esp-idf` 0.7.0.
+`embassy-debug-fw` adds published `esp-rtos` 0.5.0. One
 workspace lockfile. `esp-bootloader-esp-idf` is only for
 `esp_app_desc!()`. Do not `--merge`.
 

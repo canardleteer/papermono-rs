@@ -7,10 +7,10 @@ image=embassy-debug`. Host-tested line format:
 [`crates/papermono-log`](../../crates/papermono-log)
 (wire prefix `simple-debug:`).
 
-Use an Espressif compiler based on Rust 1.97 or newer
-(`rustc +esp --version`). The [dependency stack](../../docs/dependencies.md)
-records the ESP releases and BLE crypto pins. Prior live results are dated
-in the hardware ledger; this dependency upgrade has host verification only.
+Use Xtensa Rust 1.100. Check the installed compiler with
+`rustc +esp --version`. The [dependency stack](../../docs/dependencies.md)
+records the ESP releases and BLE crypto pins. Live results in the hardware
+ledger describe earlier firmware.
 
 On the unit:
 
@@ -134,6 +134,8 @@ passkey and status) → legend (pinout, touch rails, sleep instructions, live
 battery gauge) → shapes (procedural 3-degree Koch snowflake with
 benchmark) → tones → targets, then wrap. Survey and hotspot cannot run
 together: starting one stops the other. BUTTON A walks the other way.
+The hotspot uses a 16.5 dBm driver ceiling on C153 and C153-Lite. Physical
+RF output has not been measured with this firmware.
 CDC prints `scene=`, `snowflake us=`, `wifi_survey`, `wifi_ap`,
 `wifi_http`, `nfc_tag`, `nfc_app`, `lora_tx`, `lora_rx`, `lora_scan`,
 `lora_control`, `lora_session`, and `lora_metrics`.

@@ -1,7 +1,6 @@
 # simple-debug-fw
 
-Blocking `esp-hal` 1.2.2 proof-of-life image. Requires an Espressif compiler
-based on Rust 1.95 or newer; the Embassy image needs 1.97. See
+Blocking `esp-hal` 1.3.0 proof-of-life image. Requires Xtensa Rust 1.100. See
 [dependencies.md](../../docs/dependencies.md). Workspace member, **not** a
 default-member: host `cargo test` must not compile this package.
 

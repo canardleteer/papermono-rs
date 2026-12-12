@@ -191,6 +191,10 @@ path host-verified. WPA3/SAE unavailable in precompiled
 foreign MAC/BSSID/IRK. C153 remains unmeasured for this item.
 [measure.md](../references/measure.md).
 
+The migrated firmware applies a 16.5 dBm Wi-Fi driver ceiling for both
+SKUs at startup and after mode changes. Physical output remains open for
+each SKU. See the [filing and schematic references](../references/sources.md#wi-fi-transmit-power).
+
 ### nyc-gpio0-strap
 
 Meter or scope GPIO0 vs `CHIP_PU` during a button reset and

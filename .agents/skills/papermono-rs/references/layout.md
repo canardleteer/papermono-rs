@@ -47,11 +47,11 @@ not default-members. Nearest rules:
   [`espflash`](https://crates.io/crates/espflash) **library**
   (`default-features = false`, `serialport`). Do not enable
   espflash's `cli` feature. Workspace `package.rust-version` is **1.88**
-  for board/chip crates. `papermono-host`, `xtask` and simple firmware
-  require **1.95**; Embassy firmware requires **1.97**. Use published
-  espflash 4.7 and the ESP HAL 1.2.2 / RTOS 0.4.0 family. The approved
-  exceptions are the radio beta and full TrouBLE/crypto commit pins:
-  [dependencies.md](../../../../docs/dependencies.md).
+  for board/chip crates. `papermono-host` and `xtask` require **1.95**.
+  Both firmware examples require Xtensa Rust **1.100**. Use espflash 4.7
+  and the ESP HAL 1.3.0 / RTOS 0.5.0 family. The
+  [dependency guide](../../../../docs/dependencies.md) records the radio
+  release candidate and Git pins.
 - Live `papermono-host` methods take
   [`uart_lock::try_acquire`](xtask.md#usb-session-lock). New
   USB-touching in-repo tools reuse that same lock.

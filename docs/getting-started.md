@@ -76,16 +76,16 @@ audits.
 `firmware/simple-debug` and `firmware/embassy-debug` target
 `xtensa-esp32s3-none-elf`, requiring the Espressif toolchain fork. While
 `simple-debug` employs blocking `esp-hal` primitives, `embassy-debug` runs the
-async Embassy runtime. Simple firmware needs an Espressif compiler based
-on Rust 1.95 or newer; Embassy firmware needs 1.97 or newer. After
-installation, `rustc +esp --version` should report at least 1.97 when
-building both examples. Build commands execute from the repository root:
+async Embassy runtime. Both examples use Xtensa Rust 1.100. After
+installation, check for Espressif release `1.100.0.0` in
+`rustc +esp --version`. Run the build commands from the repository root.
 
 ```shell
 cargo install espup --locked
 cargo install espflash --version 4.7.0 --locked
-espup install
-. $HOME/export-esp.sh
+espup install --targets esp32s3 --toolchain-version 1.100.0.0
+. "$HOME/export-esp.sh"
+rustc +esp --version
 ```
 
 Build outputs are saved to `target/xtensa-esp32s3-none-elf/release-fw/`
@@ -196,7 +196,7 @@ Common configuration issues:
 
 | Symptom | Cause |
 | --- | --- |
-| `rustc 1.x is not supported … esp-hal` | The installed toolchain is outdated. Run `espup update` |
+| `rustc 1.x is not supported … esp-hal` | Install Xtensa Rust 1.100 using the `espup install` command above |
 | `linker 'xtensa-esp32s3-elf-gcc' not found` | The environment file was not sourced. Run `. $HOME/export-esp.sh` |
 | `QinHeng` / `1a86:55d3` refused | The connected device is not an Espressif native USB node |
 | `flash-app` wants a matching snapshot | Use a matching snapshot, or `--force` for a copied original only when all local originals match live flash size and agree on factory geometry |

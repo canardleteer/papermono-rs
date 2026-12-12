@@ -2,8 +2,8 @@
 
 Board contract for the M5Stack PaperMono and PaperMono-Lite.
 Host tools live under `host/papermono-host/` and `xtask/`.
-Board/chip crates keep Rust 1.88; host tools and simple firmware require
-1.95; Embassy firmware requires 1.97. Dependency releases, approved pins
+Board/chip crates keep Rust 1.88. Host tools require 1.95. Both firmware
+images require Xtensa Rust 1.100. Dependency releases, approved pins
 and host-only validation: [docs/dependencies.md](docs/dependencies.md).
 Board crates live under `crates/`. Firmware images:
 `simple-debug-fw` and `embassy-debug-fw` are workspace members,

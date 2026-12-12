@@ -31,9 +31,9 @@ Observed silicon:
 
 ## Host toolchain (`cargo xtask`)
 
-Host tools and simple firmware require Rust 1.95; Embassy firmware needs
-an Espressif compiler based on 1.97. Selected published releases, the
-approved radio beta, full TrouBLE/Embassy crypto pins, RNG seeding order
+Host tools require Rust 1.95. Both firmware examples use Xtensa Rust 1.100.
+Selected releases, the approved radio release candidate, TrouBLE and Embassy
+crypto pins, and the RNG seeding order
 and reproducible checks are in
 [dependencies.md](../../../../docs/dependencies.md). `radio` alone enables
 the AES-128 ECB/CMAC and P-256 ECDH software driver registrations. Seed the
@@ -55,8 +55,8 @@ Do not open a port unless a human asked.
 ```shell
 cargo install espup --locked
 cargo install espflash --version 4.7.0 --locked
-espup install
-# then source the script `espup` printed (example: . $HOME/export-esp.sh)
+espup install --targets esp32s3 --toolchain-version 1.100.0.0
+. "$HOME/export-esp.sh"
 ```
 
 `espup` provides the Xtensa compiler. `build-fw` runs host-only
