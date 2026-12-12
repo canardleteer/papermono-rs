@@ -6,9 +6,9 @@ use ssd1677_otp::{Error as SpiError, Ssd1677};
 use super::{
     mono_full_due, otp_ram_to_usb_down, OtpRefresh, BORDER_OTP_FULL, BORDER_OTP_PARTIAL,
     BORDER_WAVEFORM, BYTES_PER_ROW, DISPLAY_CTRL1_NORMAL, DISPLAY_UPDATE_CONTROL_1,
-    DISPLAY_UPDATE_CONTROL_2, HEIGHT, OTP_BUSY_TIMEOUT_MS, OTP_BYTES_PER_ROW, OTP_RAM_HEIGHT,
-    OTP_RAM_WIDTH, OTP_SLEEP_MS, SW_RESET, UPDATE_SEQ_OTP_4GRAY, UPDATE_SEQ_OTP_MONO,
-    UPDATE_SEQ_OTP_MONO_SYNC, UPDATE_SEQ_OTP_PARTIAL, WIDTH, WRITE_RAM_BW, WRITE_RAM_RED,
+    DISPLAY_UPDATE_CONTROL_2, OTP_BUSY_TIMEOUT_MS, OTP_BYTES_PER_ROW, OTP_RAM_HEIGHT,
+    OTP_RAM_WIDTH, OTP_SLEEP_MS, PLANE_BYTES, SW_RESET, UPDATE_SEQ_OTP_4GRAY, UPDATE_SEQ_OTP_MONO,
+    UPDATE_SEQ_OTP_MONO_SYNC, UPDATE_SEQ_OTP_PARTIAL, WRITE_RAM_BW, WRITE_RAM_RED,
 };
 
 /// Reset assertion and settling delay from the M5Stack OTP demo.
@@ -42,6 +42,13 @@ pub trait PanelControl {
 /// An OTP refresh stopped before completing the requested frame.
 #[derive(Debug)]
 pub enum RefreshError<S, R> {
+    /// One or both framebuffer slices differs from the full plane byte count.
+    InvalidPlaneLengths {
+        /// Length of the black/white plane in bytes.
+        bw: usize,
+        /// Length of the second gray plane in bytes.
+        red: usize,
+    },
     /// The controller did not become idle before reset or activation.
     IdleTimeout,
     /// BUSY did not assert after Master Activation.
@@ -111,12 +118,14 @@ impl<SPI: SpiBus, DC: OutputPin, CS: OutputPin> OtpPanel<SPI, DC, CS> {
     }
 
     /// Paint the two USB-down framebuffer planes with the OTP four-gray waveform.
+    /// Both slices must contain exactly [`PLANE_BYTES`] before a refresh can start.
     pub async fn paint_gray<C: PanelControl>(
         &mut self,
         control: &mut C,
         bw: &[u8],
         red: &[u8],
     ) -> PanelResult<OtpRefresh, SPI, DC, CS, C> {
+        validate_plane_lengths(bw, red)?;
         self.wake(control).await?;
         self.software_reset(control).await?;
         self.epd.init_gray()?;
@@ -136,12 +145,14 @@ impl<SPI: SpiBus, DC: OutputPin, CS: OutputPin> OtpPanel<SPI, DC, CS> {
 
     /// Combine the two USB-down framebuffer planes into a monochrome frame.
     /// Select a full update whenever the RAM baseline or partial budget requires it.
+    /// Both slices must contain exactly [`PLANE_BYTES`].
     pub async fn paint_mono<C: PanelControl>(
         &mut self,
         control: &mut C,
         bw: &[u8],
         red: &[u8],
     ) -> PanelResult<OtpRefresh, SPI, DC, CS, C> {
+        validate_plane_lengths(bw, red)?;
         self.paint_mono_rows(control, |y, row| pack_mono_row(bw, red, y, row))
             .await
     }
@@ -306,6 +317,16 @@ impl<SPI: SpiBus, DC: OutputPin, CS: OutputPin> OtpPanel<SPI, DC, CS> {
     }
 }
 
+fn validate_plane_lengths<S, R>(bw: &[u8], red: &[u8]) -> Result<(), RefreshError<S, R>> {
+    if bw.len() != PLANE_BYTES || red.len() != PLANE_BYTES {
+        return Err(RefreshError::InvalidPlaneLengths {
+            bw: bw.len(),
+            red: red.len(),
+        });
+    }
+    Ok(())
+}
+
 async fn wait_for_busy(control: &mut impl PanelControl, high: bool, timeout_ms: u64) -> bool {
     let deadline = control.now_ms().saturating_add(timeout_ms);
     loop {
@@ -343,11 +364,8 @@ fn pack_mono_row(bw: &[u8], red: &[u8], ram_y: u16, row: &mut OtpRow) {
 }
 
 fn framebuffer_bit(plane: &[u8], x: u16, y: u16) -> bool {
-    if x >= WIDTH || y >= HEIGHT {
-        return false;
-    }
     let i = usize::from(y) * BYTES_PER_ROW + usize::from(x) / 8;
-    plane.get(i).is_some_and(|b| b & (0x80 >> (x % 8)) != 0)
+    plane[i] & (0x80 >> (x % 8)) != 0
 }
 
 #[cfg(test)]

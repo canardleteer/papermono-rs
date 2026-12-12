@@ -27,6 +27,7 @@ struct Trace {
     cs_high: bool,
     pulses: VecDeque<Pulse>,
     commands: Vec<u8>,
+    writes: usize,
     reset_edges: Vec<(u64, bool)>,
     fail_opcode: Option<u8>,
     fail_ram_write: bool,
@@ -41,6 +42,7 @@ impl Trace {
             cs_high: true,
             pulses: pulses.into_iter().collect(),
             commands: Vec::new(),
+            writes: 0,
             reset_edges: Vec::new(),
             fail_opcode: None,
             fail_ram_write: false,
@@ -57,6 +59,7 @@ impl spi::ErrorType for Spi<'_> {
 impl SpiBus for Spi<'_> {
     fn write(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
         let mut trace = self.0.borrow_mut();
+        trace.writes += 1;
         assert!(!trace.cs_high);
         if trace.dc_high {
             if trace.fail_ram_write && bytes.len() == OTP_BYTES_PER_ROW {
@@ -308,4 +311,39 @@ fn ten_completed_partials_force_a_full_update() {
         Ok(OtpRefresh::MonoFull)
     ));
     assert!(trace.borrow().pulses.is_empty());
+}
+
+#[test]
+fn invalid_plane_lengths_leave_spi_reset_and_refresh_state_untouched() {
+    let trace = Trace::new([PULSE; 4]);
+    let (mut panel, mut control) = fixture(&trace);
+    run(panel.clear_mono(&mut control)).unwrap();
+    run(panel.paint_mono_rows(&mut control, white_row)).unwrap();
+    trace.borrow_mut().writes = 0;
+    trace.borrow_mut().reset_edges.clear();
+
+    let buffer = std::vec![0; PLANE_BYTES + 1];
+    let plane = &buffer[..PLANE_BYTES];
+    for invalid_len in [PLANE_BYTES - 1, PLANE_BYTES + 1] {
+        let invalid = &buffer[..invalid_len];
+        for (bw, red) in [(invalid, plane), (plane, invalid)] {
+            let gray = run(panel.paint_gray(&mut control, bw, red));
+            let mono = run(panel.paint_mono(&mut control, bw, red));
+            for result in [gray, mono] {
+                assert!(matches!(
+                    result,
+                    Err(RefreshError::InvalidPlaneLengths { bw: a, red: b })
+                        if (a, b) == (bw.len(), red.len())
+                ));
+            }
+        }
+    }
+
+    assert_eq!(trace.borrow().writes, 0);
+    assert!(trace.borrow().reset_edges.is_empty());
+    assert_eq!(panel.partials, 1);
+    assert!(matches!(
+        run(panel.paint_mono(&mut control, plane, plane)),
+        Ok(OtpRefresh::Partial)
+    ));
 }
