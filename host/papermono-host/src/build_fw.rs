@@ -3,7 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Deserialize;
+
 use crate::Error;
+
+const ESP_TARGET: &str = "xtensa-esp32s3-none-elf";
 
 /// In-repo firmware image (`firmware/<name>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +53,7 @@ pub struct BuildFwArgs {
     pub no_default_features: bool,
 }
 
-/// Paths under workspace `target/xtensa-esp32s3-none-elf/<profile>/`.
+/// Paths under Cargo's target directory for the Xtensa target and build profile.
 #[derive(Debug, Clone)]
 pub struct BuildFwOutput {
     /// Linked ELF (`simple-debug-fw`).
@@ -63,22 +67,52 @@ const ESP_TOOLCHAIN_HINT: &str = "\
 need the esp toolchain (source the script `espup` printed, often \
 `$HOME/export-esp.sh`)";
 
+fn cargo_esp(repo_root: &Path) -> Command {
+    let mut cargo = Command::new("cargo");
+    cargo.current_dir(repo_root).arg("+esp");
+    cargo
+}
+
+fn cargo_target_directory(mut cargo: Command) -> Result<PathBuf, Error> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        target_directory: PathBuf,
+    }
+
+    let output = cargo
+        .args(["metadata", "--locked", "--format-version", "1", "--no-deps"])
+        .output()
+        .map_err(|error| {
+            Error::Device(format!(
+                "failed to spawn cargo metadata: {error}; {ESP_TOOLCHAIN_HINT}"
+            ))
+        })?;
+    if !output.status.success() {
+        return Err(Error::Device(format!(
+            "cargo metadata failed: {}; {ESP_TOOLCHAIN_HINT}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let metadata: Metadata = serde_json::from_slice(&output.stdout)
+        .map_err(|error| Error::Device(format!("invalid cargo metadata: {error}")))?;
+    Ok(metadata.target_directory)
+}
+
 /// Build one firmware member and pack a flash payload next to the ELF.
 ///
 /// Invokes `cargo +esp` with `--target xtensa-esp32s3-none-elf` and
 /// `-Zbuild-std=core,alloc`. Does not open USB.
 pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, Error> {
     let package = args.image.package();
-    let mut cargo = Command::new("cargo");
+    let target_dir = cargo_target_directory(cargo_esp(repo_root))?;
+    let mut cargo = cargo_esp(repo_root);
     cargo
-        .current_dir(repo_root)
-        .arg("+esp")
         .arg("build")
         .arg("-p")
         .arg(package)
         .arg("--locked")
         .arg("--target")
-        .arg("xtensa-esp32s3-none-elf")
+        .arg(ESP_TARGET)
         .arg("-Zbuild-std=core,alloc");
     if args.release {
         cargo.arg("--profile").arg("release-fw");
@@ -104,10 +138,7 @@ pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, E
     }
 
     let profile = if args.release { "release-fw" } else { "debug" };
-    let elf = repo_root
-        .join("target/xtensa-esp32s3-none-elf")
-        .join(profile)
-        .join(package);
+    let elf = target_dir.join(ESP_TARGET).join(profile).join(package);
     if !elf.is_file() {
         return Err(Error::Device(format!(
             "expected ELF missing after build: {}",
@@ -155,5 +186,34 @@ mod tests {
         assert_eq!(FirmwareImage::SimpleDebug.bin_stem(), "simple-debug");
         assert_eq!(FirmwareImage::EmbassyDebug.package(), "embassy-debug-fw");
         assert_eq!(FirmwareImage::EmbassyDebug.bin_stem(), "embassy-debug");
+    }
+
+    #[test]
+    fn metadata_resolves_default_and_overridden_target_directories() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"metadata-fixture\"\nversion = \"0.1.0\"\n[lib]\npath = \"lib.rs\"\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("lib.rs"), "").unwrap();
+
+        for (target_override, expected) in
+            [(None, "target"), (Some("custom target"), "custom target")]
+        {
+            // Use the host toolchain. The query is identical and has no Xtensa
+            // dependencies. Scope environment changes to the child process.
+            let mut cargo = Command::new(env!("CARGO"));
+            cargo
+                .current_dir(&root)
+                .env("CARGO_HOME", root.join("cargo-home"))
+                .env_remove("CARGO_BUILD_TARGET_DIR")
+                .env_remove("CARGO_TARGET_DIR");
+            if let Some(path) = target_override {
+                cargo.env("CARGO_TARGET_DIR", path);
+            }
+            assert_eq!(cargo_target_directory(cargo).unwrap(), root.join(expected));
+        }
     }
 }

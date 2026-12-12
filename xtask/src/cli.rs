@@ -49,8 +49,8 @@ not open a USB session. Do not pass `--workspace` (Xtensa members).";
 const BUILD_FW_ABOUT: &str = "\
 Host-only. `cargo +esp` build (`--profile release-fw`, \
 `xtensa-esp32s3-none-elf`, `-Zbuild-std=core,alloc`) then \
-`espflash save-image --chip esp32s3 --flash-size 16mb` into \
-`target/xtensa-esp32s3-none-elf/release-fw/`.
+`espflash save-image --chip esp32s3 --flash-size 16mb`. Output is under \
+`xtensa-esp32s3-none-elf/release-fw/` inside Cargo's target directory.
 
 IMAGE is `simple-debug` or `embassy-debug`. `cargo +esp` uses
 `--locked`. Does not open USB.";
