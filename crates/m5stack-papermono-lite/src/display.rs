@@ -196,6 +196,41 @@ pub const fn page_to_framebuffer(px: u16, py: u16, rotation: PageRotation) -> Op
     })
 }
 
+/// Draw a four-gray page pixel into the two packed USB-down planes.
+///
+/// Coordinates outside the page and bytes missing from either destination
+/// plane are clipped. Plane encoding follows [`gray_planes`].
+#[inline]
+pub fn set_gray_page(
+    bw: &mut [u8],
+    red: &mut [u8],
+    px: u16,
+    py: u16,
+    tone: u8,
+    rotation: PageRotation,
+) {
+    let Some((x, y)) = page_to_framebuffer(px, py, rotation) else {
+        return;
+    };
+    let (index, mask) = framebuffer_location(x, y);
+    let (Some(bw), Some(red)) = (bw.get_mut(index), red.get_mut(index)) else {
+        return;
+    };
+    let (bw_on, red_on) = gray_planes(tone);
+    for (byte, on) in [(bw, bw_on), (red, red_on)] {
+        if on {
+            *byte |= mask;
+        } else {
+            *byte &= !mask;
+        }
+    }
+}
+
+fn framebuffer_location(x: u16, y: u16) -> (usize, u8) {
+    let index = usize::from(y) * BYTES_PER_ROW + usize::from(x) / 8;
+    (index, 0x80 >> (x % 8))
+}
+
 /// Inverse of [`page_to_framebuffer`] for touch hit-testing in page space.
 ///
 /// Clamps physical edge contacts to the panel boundary so touch contacts

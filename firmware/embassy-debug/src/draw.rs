@@ -52,7 +52,7 @@ use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Alignment, Text};
-use m5stack_papermono_lite::display::{self, PageRotation};
+use m5stack_papermono_lite::display::{self, set_gray_page, PageRotation};
 use m5stack_papermono_lite::pmic;
 use papermono_log::{ChargeSample, Scene};
 
@@ -3649,42 +3649,6 @@ fn stroke_rect(
     for yy in y..=y1.min(page_h.saturating_sub(1)) {
         set_gray_page(bw, red, x, yy, tone, rotation);
         set_gray_page(bw, red, x1, yy, tone, rotation);
-    }
-}
-
-/// Sets a page-space pixel by mapping through [`display::page_to_framebuffer`].
-fn set_gray_page(
-    bw: &mut [u8],
-    red: &mut [u8],
-    px: u16,
-    py: u16,
-    tone: u8,
-    rotation: PageRotation,
-) {
-    let Some((x, y)) = display::page_to_framebuffer(px, py, rotation) else {
-        return;
-    };
-    set_gray(bw, red, x, y, tone);
-}
-
-/// Sets a pixel at physical USB-down `(x, y)` to the specified 4-gray level across both planes.
-fn set_gray(bw: &mut [u8], red: &mut [u8], x: u16, y: u16, tone: u8) {
-    let (p1, p2) = display::gray_planes(tone);
-    set_plane(bw, x, y, p1);
-    set_plane(red, x, y, p2);
-}
-
-/// Sets or clears a single bit at physical `(x, y)` in a packed 1bpp framebuffer plane.
-fn set_plane(plane: &mut [u8], x: u16, y: u16, on: bool) {
-    if x >= display::WIDTH || y >= display::HEIGHT {
-        return;
-    }
-    let i = usize::from(y) * display::BYTES_PER_ROW + usize::from(x) / 8;
-    let mask = 0x80u8 >> (x % 8);
-    if on {
-        plane[i] |= mask;
-    } else {
-        plane[i] &= !mask;
     }
 }
 

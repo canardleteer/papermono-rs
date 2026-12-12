@@ -4,8 +4,8 @@ use embedded_hal::{digital::OutputPin, spi::SpiBus};
 use ssd1677_otp::{Error as SpiError, Ssd1677};
 
 use super::{
-    mono_full_due, otp_ram_to_usb_down, OtpRefresh, BORDER_OTP_FULL, BORDER_OTP_PARTIAL,
-    BORDER_WAVEFORM, BYTES_PER_ROW, DISPLAY_CTRL1_NORMAL, DISPLAY_UPDATE_CONTROL_1,
+    framebuffer_location, mono_full_due, otp_ram_to_usb_down, OtpRefresh, BORDER_OTP_FULL,
+    BORDER_OTP_PARTIAL, BORDER_WAVEFORM, DISPLAY_CTRL1_NORMAL, DISPLAY_UPDATE_CONTROL_1,
     DISPLAY_UPDATE_CONTROL_2, OTP_BUSY_TIMEOUT_MS, OTP_BYTES_PER_ROW, OTP_RAM_HEIGHT,
     OTP_RAM_WIDTH, OTP_SLEEP_MS, PLANE_BYTES, SW_RESET, UPDATE_SEQ_OTP_4GRAY, UPDATE_SEQ_OTP_MONO,
     UPDATE_SEQ_OTP_MONO_SYNC, UPDATE_SEQ_OTP_PARTIAL, WRITE_RAM_BW, WRITE_RAM_RED,
@@ -364,8 +364,8 @@ fn pack_mono_row(bw: &[u8], red: &[u8], ram_y: u16, row: &mut OtpRow) {
 }
 
 fn framebuffer_bit(plane: &[u8], x: u16, y: u16) -> bool {
-    let i = usize::from(y) * BYTES_PER_ROW + usize::from(x) / 8;
-    plane[i] & (0x80 >> (x % 8)) != 0
+    let (index, mask) = framebuffer_location(x, y);
+    plane[index] & mask != 0
 }
 
 #[cfg(test)]
