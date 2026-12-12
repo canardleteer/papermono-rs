@@ -22,6 +22,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Lint GitHub Actions workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=actionlint_1.7.12_linux_amd64.tar.gz
+          cd "$RUNNER_TEMP"
+          gh release download v1.7.12 --repo rhysd/actionlint --pattern "$archive"
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" actionlint
+          cd "$GITHUB_WORKSPACE"
+          shellcheck_path=$(command -v shellcheck)
+          "$RUNNER_TEMP/actionlint" -shellcheck "$shellcheck_path"
+
       - name: Install host build dependencies
         run: |
           sudo apt-get update
