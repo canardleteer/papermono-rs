@@ -66,7 +66,8 @@ the masked TX bandwidth workaround to upstream. The Semtech SWL2001 table
 enables LDRO at all spreading factors through 31.25 kHz. Chip authority is
 catalog `sx1262` Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2
 “Workaround”. Transport faults and cancellation invalidate readiness and
-require shutdown/startup recovery. The board owns sequencing and TX guards.
+require shutdown/startup recovery. The BSP owns sequencing and supplies the
+readiness checks that the wrapper enforces before TX.
 See [CRATES.md](CRATES.md#sx1262-upstream-comparison).
 
 Host hashing keeps the same 64-character lowercase SHA-256 strings for
@@ -76,6 +77,21 @@ immediately, inherited sessions require the matching ancestor holder, and
 dropping the owning session releases the lock. The SVG parser uses the
 default `usvg` resolvers, and the asset test compares the encoded bitmaps
 and checksum byte for byte with the checked-in files.
+
+## RustSec audit
+
+The ESP upgrade removes the older `esp-sync` paths through `embassy-sync`
+0.6 and 0.7. The Bluetooth stacks allow `heapless` 0.9 and now resolve it
+alongside NFC. The workspace resolves only `heapless` 0.9.4, which clears
+[RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574.html)
+and the related `heapless` unsoundness warnings.
+
+One unsuppressed maintenance warning remains. The firmware build scripts
+use `esp-config` 0.9.0 → `serde_yaml` 0.9.34 → `unsafe-libyaml` 0.2.11
+([RUSTSEC-2024-0449](https://rustsec.org/advisories/RUSTSEC-2024-0449.html)).
+Current ESP configuration tooling still requires that YAML parser on the
+build host. Updating this chain requires a compatible `esp-config` release
+with a maintained parser. See the [upstream manifest](https://github.com/esp-rs/esp-hal/blob/esp-hal-v1.3.0/esp-config/Cargo.toml).
 
 ## Reproduce host verification
 
