@@ -78,8 +78,8 @@ The following xtask features are excluded by design:
 
 ## Tool verification ledger
 
-Dated live results below precede the 2026-11-01 dependency upgrade. That
-stack is host-verified only; see
+Dated live results below describe earlier releases. The current dependency
+stack has host verification. See
 [dependencies.md](../../../../docs/dependencies.md). `fs4` 1.1 retains
 nonblocking contention refusal, matching ancestor inheritance and release
 on drop. SHA-256 identities and snapshot strings retain their encoding.
@@ -113,7 +113,7 @@ The same rows are in
 
 | Command | Status | SKU / date | Note |
 | --- | --- | --- | --- |
-| `ci` | Host-only tested | host / 2026-11-01 | 243 tests per host feature configuration; all 16 firmware checks; fmt, rumdl, machete; zero audit vulnerabilities |
+| `ci` | Host-only tested | host / 2026-12-11 | 243 tests per host feature configuration, all 16 Xtensa checks, formatting, Markdown lint, dependency usage and zero audit vulnerabilities |
 | `detect-connected` | Live tested | `C153-Lite` / 2026-08-31 | Run and download: `303a:1001`. iSerial redacted |
 | `detect-connected --probe` | Live tested | `C153-Lite` / 2026-08-31 | Download, `NoReset`: ESP32-S3 v0.2, 40 MHz, 16 MB. MAC redacted |
 | `backup-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--name stock-lite` 16 MB capture. Do not commit dumps |
@@ -122,7 +122,7 @@ The same rows are in
 | `monitor` | Live tested | `C153-Lite` / 2026-09-01; `C153` / 2026-10-02 | Custom `embassy-debug` image produced CDC heartbeat and LoRa RX/control/session records. [udev](#usbfs-udev-for-monitor) |
 | `monitor --reset` | Live tested | `C153-Lite` / 2026-09-01 | DTR/RTS: 0 CDC bytes. Not a recapture path |
 | `vet-idle-log` | Host-only tested | host / 2026-09-01 | Parser in `papermono-log`. `--image embassy-debug` |
-| `build-fw` | Host-only tested | host / 2026-11-01 | Both images default/pruned Lite; Embassy all features and radio-disabled; linked and packed with espflash 4.7 |
+| `build-fw` | Host-only tested | host / 2026-12-11 | Both images default/pruned Lite, plus Embassy all features and radio-disabled, linked and packed with espflash 4.7 |
 | `flash-app` | Live tested | `C153-Lite` / 2026-09-01 | `factory` at `0x10000`. Short-press red after |
 
 ## USB session lock

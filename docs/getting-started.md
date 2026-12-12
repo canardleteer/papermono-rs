@@ -67,9 +67,9 @@ cargo fmt --check
 These commands exercise `crates/*` and host tooling on standard host rustc
 without requiring embedded targets or attached hardware. Firmware targets are
 excluded from the default members list to prevent cross-compilation errors
-during host testing. Running `cargo xtask ci` executes the complete validation
-suite, incorporating code formatting, clippy passes, linters, and dependency
-audits.
+during host testing. Once the Xtensa toolchain is set up, `cargo xtask ci`
+runs the full checks. The dependency guide describes the local and GitHub
+Actions commands. [Reproduce host verification](dependencies.md#reproduce-host-verification).
 
 ## The firmware (Xtensa)
 
