@@ -30,10 +30,15 @@ jobs:
 
       - uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
 
-      - name: Install CI tools and Xtensa Rust
+      - name: Install CI tools
         run: |
           cargo binstall --no-confirm \
             espup@0.19.0 rumdl@0.4.2 cargo-machete@0.10.1 cargo-audit@0.23.0
+
+      - name: Install Xtensa Rust
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
           espup install --targets esp32s3 --toolchain-version 1.100.0.0 \
             --export-file "$RUNNER_TEMP/export-esp.sh"
 
