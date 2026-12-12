@@ -349,16 +349,19 @@ use esp_radio::ble::controller::BleConnector;
 #[cfg(feature = "radio")]
 use esp_radio::wifi::ap::AccessPointConfig;
 #[cfg(feature = "radio")]
-use esp_radio::wifi::scan::{ScanConfig as WifiScanConfig, ScanTypeConfig};
+use esp_radio::wifi::scan::{AccessPointInfo, ScanConfig as WifiScanConfig, ScanTypeConfig};
 #[cfg(feature = "radio")]
 use esp_radio::wifi::sta::StationConfig;
 #[cfg(feature = "radio")]
 use esp_radio::wifi::{
     AuthenticationMethod, AuthenticationMethodConfig, Config, ControllerConfig, Interface,
-    WifiController,
+    WifiController, WifiError,
 };
 #[cfg(feature = "radio")]
 use trouble_host::prelude::*;
+// Match the Embassy Sync version used by the derived TrouBLE attribute server.
+#[cfg(feature = "radio")]
+use trouble_host::__export::embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as GattMutex;
 
 #[cfg(feature = "radio")]
 use crate::cdc;
@@ -366,6 +369,13 @@ use crate::cdc;
 /// Static IPv4 gateway address object for the PaperMono access point.
 #[cfg(feature = "radio")]
 pub const AP_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+
+/// Shared ESP32-S3 Wi-Fi ceiling for C153 and C153-Lite, in quarter dBm.
+/// The C153 SAR table's 802.11g/n target is 16.5 dBm. The C153-Lite MCU_Core
+/// schematic shows the matching Wi-Fi RF circuit. See the hardware skill's
+/// Wi-Fi transmit power references for the filing transcription and driver steps.
+#[cfg(feature = "radio")]
+const WIFI_MAX_TX_POWER_QUARTER_DBM: i8 = 66;
 
 /// Active Wi-Fi mode: 0=Idle, 1=SurveyScanning, 2=SurveyComplete, 3=Hotspot, 4=SurveyStarting, 5=SurveyStopping.
 #[cfg(feature = "radio")]
@@ -546,7 +556,7 @@ pub fn wifi_ap_status() -> WifiApStatus {
 #[cfg(feature = "radio")]
 #[gatt_server(
     connections_max = 1,
-    mutex_type = CriticalSectionRawMutex,
+    mutex_type = GattMutex,
     attribute_table_size = 32
 )]
 struct Server {
@@ -953,7 +963,7 @@ fn build_status_json(buf: &mut [u8], req_count: u32) -> &str {
 
 /// Aggregates scanned access point metrics into channel distributions and top AP rankings.
 #[cfg(feature = "radio")]
-fn process_survey_results(aps: &[esp_radio::wifi::ap::AccessPointInfo]) {
+fn process_survey_results(aps: &[AccessPointInfo]) {
     let mut ch1_count = 0u16;
     let mut ch6_count = 0u16;
     let mut ch11_count = 0u16;
@@ -1013,18 +1023,39 @@ fn process_survey_results(aps: &[esp_radio::wifi::ap::AccessPointInfo]) {
     WIFI_STATE_REV.fetch_add(1, Ordering::Release);
 }
 
-/// Processes an incoming UI interaction command and transitions the controller configuration.
+/// Changes Wi-Fi mode on the ESP32-S3 and reapplies its limit after the driver
+/// restarts. Propagates either driver failure so the caller can recover before
+/// enabling the hotspot or resuming the passive survey.
 #[cfg(feature = "radio")]
-async fn handle_command(cmd: WifiCommand, controller: &mut WifiController<'static>) {
+fn configure_wifi(controller: &mut WifiController<'_>, config: &Config) -> Result<(), WifiError> {
+    controller.set_config(config)?;
+    controller.set_max_tx_power(WIFI_MAX_TX_POWER_QUARTER_DBM)
+}
+
+/// Stops serving DHCP/HTTP and returns the radio to its disconnected station
+/// configuration. If either driver call fails, the manager exits and drops
+/// the Wi-Fi controller, which stops and deinitializes Wi-Fi.
+#[cfg(feature = "radio")]
+fn restore_station(controller: &mut WifiController<'_>) -> Result<(), WifiError> {
+    set_hotspot_state(HotspotState::Stopping);
+    AP_CLIENTS.store(0, Ordering::Relaxed);
+    let result = configure_wifi(controller, &Config::Station(StationConfig::default()));
+    set_hotspot_state(HotspotState::Stopped);
+    if result.is_ok() {
+        cdc::wifi_ap("state=stopped");
+    } else {
+        cdc::wifi_ap("state=stopped reason=station_configuration");
+        set_wifi_mode(WifiMode::Idle);
+    }
+    result
+}
+
+/// Selects the next Wi-Fi manager state. The manager restores station mode
+/// before processing another command after an active SoftAP session.
+#[cfg(feature = "radio")]
+fn handle_command(cmd: WifiCommand) {
     match cmd {
         WifiCommand::StartSurvey => {
-            if hotspot_state() == HotspotState::Active {
-                set_hotspot_state(HotspotState::Stopping);
-                AP_CLIENTS.store(0, Ordering::Relaxed);
-                let _ = controller.set_config(&Config::Station(StationConfig::default()));
-                cdc::wifi_ap("state=stopped");
-                set_hotspot_state(HotspotState::Stopped);
-            }
             set_wifi_mode(WifiMode::SurveyScanning);
         }
         WifiCommand::StopSurvey => {
@@ -1034,13 +1065,7 @@ async fn handle_command(cmd: WifiCommand, controller: &mut WifiController<'stati
             set_wifi_mode(WifiMode::Hotspot);
         }
         WifiCommand::StopHotspot => {
-            if hotspot_state() == HotspotState::Active {
-                set_hotspot_state(HotspotState::Stopping);
-                AP_CLIENTS.store(0, Ordering::Relaxed);
-                let _ = controller.set_config(&Config::Station(StationConfig::default()));
-                cdc::wifi_ap("state=stopped");
-                set_hotspot_state(HotspotState::Stopped);
-            }
+            set_hotspot_state(HotspotState::Stopped);
             set_wifi_mode(WifiMode::Idle);
         }
     }
@@ -1157,7 +1182,10 @@ pub async fn http_task(stack: Stack<'static>) {
     }
 }
 
-/// Central state machine orchestrator managing channel surveys and SoftAP network lifecycle.
+/// Owns the ESP32-S3 Wi-Fi controller. Runs passive scans in station mode or
+/// serves a capped WPA2 hotspot. A failed mode change must recover station
+/// mode before accepting another command. If recovery fails, the task drops
+/// the controller to shut down the radio.
 #[cfg(feature = "radio")]
 #[embassy_executor::task]
 pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
@@ -1179,18 +1207,10 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
         match wifi_mode() {
             WifiMode::Idle | WifiMode::SurveyComplete => {
                 let cmd = WIFI_CMD.receive().await;
-                handle_command(cmd, &mut controller).await;
+                handle_command(cmd);
             }
             WifiMode::SurveyStarting | WifiMode::SurveyScanning => {
                 set_wifi_mode(WifiMode::SurveyScanning);
-                let _ = controller.set_config(&Config::Station(StationConfig::default()));
-                let scan_cfg = WifiScanConfig::default()
-                    .with_max(WIFI_MAX)
-                    .with_show_hidden(true)
-                    .with_scan_type(ScanTypeConfig::Passive(
-                        esp_hal::time::Duration::from_millis(WIFI_PASSIVE_MS),
-                    ));
-
                 match select(controller.scan_async(&scan_cfg), WIFI_CMD.receive()).await {
                     Either::First(Ok(aps)) => {
                         process_survey_results(&aps);
@@ -1204,7 +1224,7 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                         {
                             Either::First(()) => {}
                             Either::Second(cmd) => {
-                                handle_command(cmd, &mut controller).await;
+                                handle_command(cmd);
                             }
                         }
                     }
@@ -1212,7 +1232,7 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                         set_wifi_mode(WifiMode::Idle);
                     }
                     Either::Second(cmd) => {
-                        handle_command(cmd, &mut controller).await;
+                        handle_command(cmd);
                     }
                 }
             }
@@ -1228,13 +1248,22 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                             AP_PASSWORD.try_into().unwrap(),
                         )),
                 );
-                let _ = controller.set_config(&ap_cfg);
-                set_hotspot_state(HotspotState::Active);
+                // The blob starts the AP during the mode change. Immediately
+                // apply the ceiling before waking the servers or publishing
+                // the active state to the display and CDC.
+                if configure_wifi(&mut controller, &ap_cfg).is_err() {
+                    cdc::wifi_ap("state=starting reason=hotspot_configuration");
+                    if restore_station(&mut controller).is_err() {
+                        return;
+                    }
+                    set_wifi_mode(WifiMode::Idle);
+                    continue;
+                }
                 AP_CLIENTS.store(0, Ordering::Relaxed);
+                set_hotspot_state(HotspotState::Active);
                 cdc::wifi_ap("state=active ssid=PaperMono-AP pass=mono2026 ip=192.168.4.1");
-                WIFI_STATE_REV.fetch_add(1, Ordering::Release);
 
-                loop {
+                let cmd = loop {
                     match select(
                         controller.wait_for_access_point_connected_event_async(),
                         WIFI_CMD.receive(),
@@ -1252,10 +1281,10 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                             }
                             esp_radio::wifi::ap::EventInfo::Disconnected(_) => {
                                 let c = AP_CLIENTS
-                                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
-                                        Some(val.saturating_sub(1))
+                                    .update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+                                        val.saturating_sub(1)
                                     })
-                                    .unwrap_or(0);
+                                    .saturating_sub(1);
                                 let mut buf = [0u8; 48];
                                 let mut w = BufWriter::new(&mut buf);
                                 let _ = write!(w, "client=disconnected count={c}");
@@ -1266,19 +1295,13 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                         Either::First(Err(_)) => {
                             Timer::after(Duration::from_millis(500)).await;
                         }
-                        Either::Second(cmd) => {
-                            set_hotspot_state(HotspotState::Stopping);
-                            AP_CLIENTS.store(0, Ordering::Relaxed);
-                            let _ =
-                                controller.set_config(&Config::Station(StationConfig::default()));
-                            cdc::wifi_ap("state=stopped");
-                            set_hotspot_state(HotspotState::Stopped);
-
-                            handle_command(cmd, &mut controller).await;
-                            break;
-                        }
+                        Either::Second(cmd) => break cmd,
                     }
+                };
+                if restore_station(&mut controller).is_err() {
+                    return;
                 }
+                handle_command(cmd);
             }
         }
     }
@@ -1288,16 +1311,24 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
 ///
 /// Spawns the embassy-net runner, DHCP lease server, JSON HTTP status daemon, and the
 /// mutual-exclusion Wi-Fi manager that owns the SoftAP / channel-survey state machine.
-/// Only compiled when the `radio` feature is enabled (called from `main` under the same gate).
+/// Starts in disconnected station mode and sets the RF ceiling before spawning
+/// any Wi-Fi tasks. Drops the controller if the limit cannot be set.
 #[cfg(feature = "radio")]
 pub fn init_wifi(wifi: WIFI<'static>, spawner: Spawner) {
-    let wifi_ap_device = Interface::access_point();
-    let Ok(controller) = WifiController::new(
+    let Ok(mut controller) = WifiController::new(
         wifi,
         ControllerConfig::default().with_initial_config(Config::Station(StationConfig::default())),
     ) else {
         return;
     };
+    if controller
+        .set_max_tx_power(WIFI_MAX_TX_POWER_QUARTER_DBM)
+        .is_err()
+    {
+        cdc::wifi_ap("state=stopped reason=power_limit");
+        return;
+    }
+    let wifi_ap_device = Interface::access_point();
 
     let ap_net_config = embassy_net::Config::ipv4_static(StaticConfigV4 {
         address: Ipv4Cidr::new(AP_IP, 24),

@@ -96,6 +96,25 @@ Everything in
 [not-yet-confirmed.md](../resources/not-yet-confirmed.md).
 Firmware will not close those rows.
 
+## Wi-Fi transmit power
+
+The C153 [SAR exhibit 9552983](https://fccid.io/2AN3WM5PAPERMONO/RF-Exposure-Info/SAR-Test-Report-9552983)
+has a 16.5 dBm 802.11g/n target in the
+[published transcription](https://raw.githubusercontent.com/developing-today/hardware-doc/main/devices/m5stack/papermono/certification.md).
+The exhibit PDF returned HTTP 403 during review. The `MCU_Core` sections
+of schematic catalog entries `papermono-schematic` and
+`papermono-lite-schematic` (V0.6.2) show matching ESP32-S3 `LNA_IN` RF
+circuits to `ANT1` (`ANT_PIFA`). That schematic comparison is the basis
+for using the same firmware ceiling on C153 and C153-Lite.
+
+| Firmware constant | Driver value | Meaning and source |
+| --- | --- | --- |
+| `WIFI_MAX_TX_POWER_QUARTER_DBM` | 66 | 16.5 dBm driver step in the [ESP32-S3 `esp_wifi_set_max_tx_power` table](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/network/esp_wifi.html#_CPPv425esp_wifi_set_max_tx_power6int8_t) |
+
+The radio manager sets the ceiling once the Wi-Fi driver has started and
+reapplies it after each mode change. The limit is a driver setting. The
+actual RF output for this firmware awaits measurement on each SKU.
+
 ## SX1262 PA profile comparison
 
 Catalog `sx1262` Rev 2.2 §13.1.14.1 “PA Optimal Settings”, Table 13-21,

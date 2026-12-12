@@ -842,7 +842,7 @@ pub async fn transmit_ping(_i2c: &mut crate::ioe::SysI2c) -> Option<papermono_lo
 ///    "GetPacketStatus"), reads payload bytes (Section 13.2.4 "ReadBuffer"), and immediately
 ///    returns to standby and powers down.
 #[cfg(feature = "c153")]
-pub async fn listen_rx(
+pub(crate) async fn listen_rx(
     i2c: &mut ioe::SysI2c,
     btn_a: &esp_hal::gpio::Input<'static>,
     btn_b: &esp_hal::gpio::Input<'static>,
@@ -1003,7 +1003,7 @@ pub async fn listen_rx(
 
 /// Fallback listen on Lite SKU.
 #[cfg(not(feature = "c153"))]
-pub async fn listen_rx(
+pub(crate) async fn listen_rx(
     _i2c: &mut crate::ioe::SysI2c,
     _btn_a: &esp_hal::gpio::Input<'static>,
     _btn_b: &esp_hal::gpio::Input<'static>,

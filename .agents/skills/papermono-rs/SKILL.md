@@ -20,10 +20,10 @@ into the pin map.
 
 The selected dependency stack and reproducible host checks live in
 [dependencies.md](../../../docs/dependencies.md). Board/chip crates retain
-Rust 1.88; host tools and simple firmware require 1.95, Embassy firmware
-1.97. The ESP family uses published releases with the approved radio beta;
+Rust 1.88. Host tools require 1.95 and both firmware examples use Xtensa
+Rust 1.100. The ESP family includes the approved radio release candidate.
 TrouBLE and Embassy crypto use full commit pins. Dated live results below
-precede the 2026-11-01 host-only upgrade.
+describe earlier firmware.
 
 Host releases and NFC decoding dependencies are listed in the dependency
 guide. Snapshot tests check the SHA-256 and lock contracts. The asset

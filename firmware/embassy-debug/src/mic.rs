@@ -115,13 +115,14 @@ pub async fn run(
 
 /// Parses DMA byte chunks into signed 16-bit PCM samples and emits energy telemetry.
 fn emit_window(bytes: &[u8], dump_pcm: bool) {
-    let n = (bytes.len() / 2).min(PCM_WINDOW_SAMPLES);
+    let (pcm_bytes, _) = bytes.as_chunks::<2>();
+    let n = pcm_bytes.len().min(PCM_WINDOW_SAMPLES);
     if n == 0 {
         return;
     }
     let mut samples = [0i16; PCM_WINDOW_SAMPLES];
-    for (i, chunk) in bytes.chunks_exact(2).take(n).enumerate() {
-        samples[i] = i16::from_le_bytes([chunk[0], chunk[1]]);
+    for (sample, chunk) in samples.iter_mut().zip(&pcm_bytes[..n]) {
+        *sample = i16::from_le_bytes(*chunk);
     }
     let samples = &samples[..n];
     let (rms, peak) = pcm_energy(samples);

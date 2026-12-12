@@ -9,23 +9,24 @@ reproducing verification. The releases in this guide were checked on
 | Packages | Declared Rust minimum |
 | --- | --- |
 | Board/chip crates in `crates/` | 1.88 |
-| `papermono-host`, `xtask`, `simple-debug-fw` | 1.95 |
-| `embassy-debug-fw` | 1.97, matching pinned TrouBLE's supported compiler |
+| `papermono-host`, `xtask` | 1.95 |
+| `simple-debug-fw`, `embassy-debug-fw` | 1.100, from the Espressif Xtensa release |
 
-Firmware requires the Espressif Xtensa compiler, target
-`xtensa-esp32s3-none-elf`. Check `rustc +esp --version`; a host stable
-compiler cannot build that target. Setup is in
+Firmware targets `xtensa-esp32s3-none-elf`. Check `rustc +esp --version`
+for [Espressif release 1.100.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.100.0.0).
+Setup is in
 [getting-started.md](getting-started.md).
 
 ## Selected releases and exceptions
 
 | Component | Selection |
 | --- | --- |
-| ESP HAL / runtime | `esp-hal` 1.2.2, `esp-rtos` 0.4.0 |
-| ESP support | `esp-println` 0.18.0, `esp-backtrace` 0.20.0, `esp-bootloader-esp-idf` 0.6.0, `esp-alloc` 0.11.0 |
-| ESP radio | **Approved exception:** published `esp-radio` 1.0.0-beta.1; stable 0.18 uses the older HAL family |
-| Embassy | Executor 0.10.0, sync 0.8.0, time 0.5.1, net 0.9.1, futures 0.1.2 |
-| BLE host and macros | TrouBLE commit [`866ee711c14f9d4011ca7079c5c4af0f64a1f1bb`](https://github.com/embassy-rs/trouble/tree/866ee711c14f9d4011ca7079c5c4af0f64a1f1bb), with `bt-hci` 0.11 |
+| ESP HAL / runtime | [`esp-hal` 1.3.0](https://github.com/esp-rs/esp-hal/releases/tag/esp-hal-v1.3.0), `esp-rtos` 0.5.0 |
+| ESP support | `esp-println` 0.19.0, `esp-backtrace` 0.21.0, `esp-bootloader-esp-idf` 0.7.0, `esp-alloc` 0.12.0 |
+| ESP radio | [`esp-radio` 1.0.0-rc.0](https://github.com/esp-rs/esp-hal/releases/tag/esp-radio-v1.0.0-rc.0), the approved release candidate |
+| Embassy | Executor 0.10.0, sync 0.9.0, time 0.5.2, net 0.9.1, futures 0.1.2 |
+| SoftAP networking | `edge-dhcp` 0.8.1, `edge-nal` 0.7.0, `edge-nal-embassy` 0.9.1 |
+| BLE host and macros | TrouBLE commit [`b3d1a3bc95f2f7beb00e18cd9cd480b8e6587f77`](https://github.com/embassy-rs/trouble/tree/b3d1a3bc95f2f7beb00e18cd9cd480b8e6587f77), with `bt-hci` 0.11 |
 | Crypto API and software backend | Embassy commit [`bd35bd7a7d19147c8bcae9c2eda99b25e597294c`](https://github.com/embassy-rs/embassy/tree/bd35bd7a7d19147c8bcae9c2eda99b25e597294c), stable `rand_chacha` 0.10.0 with default features disabled |
 | LoRa | `lora-phy` and `lora-modulation` at [`8131a7b80178d94b29ef9a5bcf7033d9b43ee034`](https://github.com/lora-rs/lora-rs/tree/8131a7b80178d94b29ef9a5bcf7033d9b43ee034), with default and LoRaWAN features disabled |
 | Host library | `espflash` 4.7.0, `fs4` 1.1.1, `ctrlc` 3.5.4, `serde` 1.0.230, `serde_json` 1.0.157, `sha2` 0.11.3 |
@@ -47,10 +48,18 @@ temporarily enables HAL `TrngSource` with the internal ADC, reads 32 bytes
 through `Trng`, seeds ChaCha12, and drops both objects before BLE or Wi-Fi
 starts. A bare HAL RNG before wireless startup is insufficient. Unseeded
 crypto RNG access panics explicitly. See the selected
-[HAL entropy API](https://docs.espressif.com/projects/rust/esp-hal/1.2.2/esp32s3/esp_hal/rng/index.html)
-and [upstream passkey example](https://github.com/embassy-rs/trouble/blob/866ee711c14f9d4011ca7079c5c4af0f64a1f1bb/examples/esp32/src/bin/ble_bas_peripheral_pass_key.rs).
+[HAL entropy API](https://docs.espressif.com/projects/rust/esp-hal/1.3.0/esp32s3/esp_hal/rng/index.html)
+and [upstream passkey example](https://github.com/embassy-rs/trouble/blob/b3d1a3bc95f2f7beb00e18cd9cd480b8e6587f77/examples/esp32/src/bin/ble_bas_peripheral_pass_key.rs).
 Passkey display, CDC events, GATT services, RAM-only bonds and Wi-Fi
 coexistence remain part of the firmware contract.
+The GATT macro uses the Embassy Sync 0.8 mutex re-exported by TrouBLE.
+Firmware's own mutexes use Embassy Sync 0.9.
+
+The Wi-Fi driver uses its world-safe country default. The manager applies
+the shared 16.5 dBm ceiling after station startup and after every mode
+change. It publishes the WPA2 SoftAP as active only once the driver accepts
+the ceiling. See the
+[filing and schematic references](../.agents/skills/m5stack-papermono-hardware/references/sources.md#wi-fi-transmit-power).
 
 The LoRa wrapper delegates parameter validation, modulation programming and
 the masked TX bandwidth workaround to upstream. The Semtech SWL2001 table
