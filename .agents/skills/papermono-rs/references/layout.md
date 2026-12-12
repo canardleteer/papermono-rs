@@ -73,10 +73,12 @@ not default-members. Nearest rules:
 - One workspace lockfile is committed. Pass `--locked`. After
   changing `crates/*/Cargo.toml`, `host/papermono-host/Cargo.toml`,
   `xtask/Cargo.toml`, `firmware/*/Cargo.toml`, or workspace
-  members, refresh it and rerun the gate. In this mixed-minimum workspace,
-  `cargo update --ignore-rust-version` avoids downgrading host/crypto-only
-  dependencies to fit the board minimum. Require the documented Rust 1.88
-  board checks, Rust 1.95 host tests and firmware gate before committing.
+  members, refresh it and rerun the gate. The workspace's board minimum
+  can hold back packages used only by host or firmware. Use a targeted
+  `cargo update --precise` for those packages after checking which compiler
+  builds them. Run the documented Rust 1.88 board checks, Rust 1.95 host
+  tests and firmware gate. The active audit warning and its upstream build
+  dependency chain are in the [dependency guide](../../../../docs/dependencies.md#rustsec-audit).
 - Host-only `cargo xtask build-fw` wraps `cargo +esp` and
   `espflash save-image --flash-size 16mb` (no port) for a
   `flash-app` payload. `flash-app` writes snapshot `factory`
