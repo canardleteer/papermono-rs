@@ -44,6 +44,9 @@ actionlint .github/workflows/ci.yml
 
 The locked gate runs formatting, host Clippy and tests, the Xtensa feature
 matrix, Markdown lint, dependency usage checks, and the RustSec audit.
+GitHub Actions runs workflow lint with ShellCheck before installing the
+toolchains. Pushes to `main` and manual runs also enable
+`ci --release-firmware`.
 
 For minimum-compiler checks, select the workspace board/chip minimum from
 [`Cargo.toml`](../Cargo.toml) for the first command. Select the host
@@ -59,9 +62,23 @@ cargo test --locked -p papermono-host -p xtask
 
 ## Package firmware variants
 
-Install `espflash` for host-only image packaging. See the
+Install the `espflash` release pinned in the
+[CI workflow](../.github/workflows/ci.yml) for host-only image packaging. See the
 [Xtensa setup](getting-started.md#the-firmware-xtensa) for toolchain
 installation.
+
+```shell
+cargo run --locked --package xtask -- ci --release-firmware
+```
+
+This adds release builds of Simple Debug and Embassy Debug with default
+features and the `lite`-only feature set. Each
+`build-fw` call validates the ESP32-S3 image and reports the space it uses
+and the bytes free in the measured 15 MiB `factory` partition. The ELF and
+validated application are written under Cargo's target directory, which
+honors `CARGO_TARGET_DIR`.
+
+To build individual feature sets:
 
 ```shell
 cargo xtask build-fw simple-debug

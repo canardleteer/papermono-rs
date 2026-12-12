@@ -1,13 +1,29 @@
 //! Host-only Xtensa build + `save-image`. No USB.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use espflash::target::Chip;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::Error;
 
 const ESP_TARGET: &str = "xtensa-esp32s3-none-elf";
+
+// Measured stock factory partition on C153 and C153-Lite. See the hardware
+// skill's references/measure.md. Live flashes use each unit's snapshot size.
+const STOCK_FACTORY_BYTES: usize = 15 * 1024 * 1024;
+
+// Espressif ESP32-S3 Firmware Image Format and ESP-IDF esp_app_format.h.
+const IMAGE_MAGIC: u8 = 0xE9;
+const IMAGE_HEADER_BYTES: usize = 24;
+const IMAGE_SEGMENT_LIMIT: u8 = 16;
+const SEGMENT_HEADER_BYTES: usize = 8;
+const FLASH_SIZE_CODE_16_MIB: u8 = 4;
+const CHECKSUM_SEED: u8 = 0xEF;
+const CHECKSUM_ALIGNMENT: usize = 16;
 
 /// In-repo firmware image (`firmware/<name>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +114,7 @@ fn cargo_target_directory(mut cargo: Command) -> Result<PathBuf, Error> {
     Ok(metadata.target_directory)
 }
 
-/// Build one firmware member and pack a flash payload next to the ELF.
+/// Build one firmware member and publish a validated flash payload next to the ELF.
 ///
 /// Invokes `cargo +esp` with `--target xtensa-esp32s3-none-elf` and
 /// `-Zbuild-std=core,alloc`. Does not open USB.
@@ -138,7 +154,8 @@ pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, E
     }
 
     let profile = if args.release { "release-fw" } else { "debug" };
-    let elf = target_dir.join(ESP_TARGET).join(profile).join(package);
+    let output_dir = target_dir.join(ESP_TARGET).join(profile);
+    let elf = output_dir.join(package);
     if !elf.is_file() {
         return Err(Error::Device(format!(
             "expected ELF missing after build: {}",
@@ -146,7 +163,11 @@ pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, E
         )));
     }
 
-    let bin = elf.with_file_name(format!("{}.bin", args.image.bin_stem()));
+    // Each invocation must validate its own new output, even if a previous
+    // build left a binary with the same name. Publish only after validation.
+    let staging = tempfile::tempdir_in(&output_dir)?;
+    let bin_name = format!("{}.bin", args.image.bin_stem());
+    let packed = staging.path().join(&bin_name);
     let status = Command::new("espflash")
         .current_dir(repo_root)
         .args([
@@ -158,7 +179,7 @@ pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, E
             "--skip-update-check",
         ])
         .arg(&elf)
-        .arg(&bin)
+        .arg(&packed)
         .status()
         .map_err(|error| Error::Device(format!("failed to spawn espflash save-image: {error}")))?;
     if !status.success() {
@@ -166,14 +187,86 @@ pub fn build_fw(repo_root: &Path, args: &BuildFwArgs) -> Result<BuildFwOutput, E
             "espflash save-image failed (need host-only espflash on PATH)".into(),
         ));
     }
-    if !bin.is_file() {
-        return Err(Error::Device(format!(
-            "expected save-image payload missing: {}",
-            bin.display()
-        )));
+    let bytes = fs::read(&packed)
+        .map_err(|error| Error::Device(format!("cannot read save-image payload: {error}")))?;
+    validate_packaged_app(&bytes)
+        .map_err(|reason| Error::Device(format!("{package} application image: {reason}")))?;
+
+    let bin = output_dir.join(bin_name);
+    fs::rename(packed, &bin)?;
+    eprintln!(
+        "{package} factory partition: {} bytes used, {} bytes free",
+        bytes.len(),
+        STOCK_FACTORY_BYTES - bytes.len(),
+    );
+    Ok(BuildFwOutput { elf, bin })
+}
+
+/// Check an unsigned ESP32-S3 application image produced by the host packer.
+///
+/// Format: <https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/firmware-image-format.html>.
+fn validate_packaged_app(image: &[u8]) -> Result<(), String> {
+    if image.len() > STOCK_FACTORY_BYTES {
+        return Err(format!(
+            "{} bytes exceeds the {STOCK_FACTORY_BYTES}-byte stock factory partition",
+            image.len()
+        ));
+    }
+    let (header, mut rest) = image
+        .split_at_checked(IMAGE_HEADER_BYTES)
+        .ok_or("truncated image header")?;
+    let segment_count = header[1];
+    let chip_id = u16::from_le_bytes([header[12], header[13]]);
+    if header[0] != IMAGE_MAGIC || chip_id != Chip::Esp32s3.id() {
+        return Err("expected ESP32-S3 image magic and chip ID".into());
+    }
+    if header[2] > 3 || header[3] >> 4 != FLASH_SIZE_CODE_16_MIB {
+        return Err("expected a supported SPI mode and the 16 MiB flash size code".into());
+    }
+    if !(1..=IMAGE_SEGMENT_LIMIT).contains(&segment_count) {
+        return Err(format!("invalid segment count {segment_count}"));
+    }
+    let digest_appended = match header[23] {
+        0 => false,
+        1 => true,
+        _ => return Err("invalid SHA-256 flag".into()),
+    };
+
+    let mut checksum = CHECKSUM_SEED;
+    for segment in 1..=segment_count {
+        let (segment_header, contents) = rest
+            .split_at_checked(SEGMENT_HEADER_BYTES)
+            .ok_or_else(|| format!("truncated segment {segment} header"))?;
+        let address = u32::from_le_bytes(segment_header[..4].try_into().unwrap());
+        let size = u32::from_le_bytes(segment_header[4..].try_into().unwrap());
+        if address.checked_add(size).is_none() {
+            return Err(format!("segment {segment} address range overflows"));
+        }
+        let (data, remainder) = contents
+            .split_at_checked(size as usize)
+            .ok_or_else(|| format!("truncated segment {segment} data"))?;
+        checksum = data.iter().fold(checksum, |acc, byte| acc ^ byte);
+        rest = remainder;
     }
 
-    Ok(BuildFwOutput { elf, bin })
+    let offset = image.len() - rest.len();
+    let padding_len = CHECKSUM_ALIGNMENT - 1 - offset % CHECKSUM_ALIGNMENT;
+    let (padding, footer) = rest
+        .split_at_checked(padding_len)
+        .ok_or("truncated checksum padding")?;
+    let (&stored_checksum, digest) = footer.split_first().ok_or("missing image checksum")?;
+    if padding.iter().any(|&byte| byte != 0) || checksum != stored_checksum {
+        return Err("nonzero checksum padding or incorrect segment checksum".into());
+    }
+    if digest_appended {
+        let without_digest = &image[..offset + padding_len + 1];
+        if digest != Sha256::digest(without_digest).as_slice() {
+            return Err("incorrect SHA-256 digest or footer length".into());
+        }
+    } else if !digest.is_empty() {
+        return Err("unexpected bytes after the checksum".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -215,5 +308,60 @@ mod tests {
             }
             assert_eq!(cargo_target_directory(cargo).unwrap(), root.join(expected));
         }
+    }
+
+    /// One 4-byte segment with 11 bytes of footer padding and a checksum.
+    fn fixture_app(sha256: bool) -> Vec<u8> {
+        let mut image = vec![0; 48];
+        image[..4].copy_from_slice(&[0xE9, 1, 2, 0x40]);
+        image[12] = 9;
+        image[23] = u8::from(sha256);
+        image[24..32].copy_from_slice(&[0, 0, 0x37, 0x40, 4, 0, 0, 0]);
+        image[32..36].copy_from_slice(&[1, 2, 4, 8]);
+        image[47] = 0xE0;
+        if sha256 {
+            let digest = Sha256::digest(&image);
+            image.extend_from_slice(&digest);
+        }
+        image
+    }
+
+    #[test]
+    fn validates_application_format_with_optional_digest() {
+        for sha256 in [false, true] {
+            let image = fixture_app(sha256);
+            assert_eq!(validate_packaged_app(&image), Ok(()));
+            for length in [0, 23, 31, 35, 46, image.len() - 1] {
+                assert!(validate_packaged_app(&image[..length]).is_err(), "{length}");
+            }
+            for offset in [0, 1, 2, 3, 12, 23, 28, 32, 36, 47] {
+                let mut corrupted = image.clone();
+                corrupted[offset] ^= 0x80;
+                assert!(validate_packaged_app(&corrupted).is_err(), "{offset}");
+            }
+            let mut trailing = image;
+            trailing.push(0);
+            assert!(validate_packaged_app(&trailing).is_err());
+        }
+        let mut bad_digest = fixture_app(true);
+        bad_digest[79] ^= 1;
+        assert!(validate_packaged_app(&bad_digest).is_err());
+    }
+
+    #[test]
+    fn accepts_an_image_at_the_factory_limit() {
+        let mut image = fixture_app(false);
+        image.resize(STOCK_FACTORY_BYTES, 0);
+        // Extend the zero-filled segment to the aligned checksum. All added
+        // bytes are zero, so the XOR is unchanged after moving the checksum.
+        image[47] = 0;
+        let data_len = (STOCK_FACTORY_BYTES - 36) as u32;
+        image[28..32].copy_from_slice(&data_len.to_le_bytes());
+        image[STOCK_FACTORY_BYTES - 1] = 0xE0;
+        assert_eq!(validate_packaged_app(&image), Ok(()));
+        image.push(0);
+        assert!(validate_packaged_app(&image)
+            .unwrap_err()
+            .contains("stock factory partition"));
     }
 }

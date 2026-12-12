@@ -57,9 +57,28 @@ jobs:
           espup install --targets esp32s3 --toolchain-version "$ESPUP_TOOLCHAIN_VERSION" \
             --export-file "$RUNNER_TEMP/export-esp.sh"
 
+      - name: Install the firmware image packer
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=espflash-x86_64-unknown-linux-gnu.zip
+          cd "$RUNNER_TEMP"
+          gh release download v4.7.0 --repo esp-rs/espflash --pattern "$archive"
+          printf '%s  %s\n' 8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d "$archive" \
+            | sha256sum --check
+          unzip "$archive" espflash
+          chmod +x espflash
+          printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
       - name: Run the xtask CI gate
+        shell: bash
         run: |
           . "$RUNNER_TEMP/export-esp.sh"
           rustc --version
           rustc +esp --version
-          cargo run --locked --package xtask -- ci
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            args+=(--release-firmware)
+          fi
+          cargo run --locked --package xtask -- ci "${args[@]}"
