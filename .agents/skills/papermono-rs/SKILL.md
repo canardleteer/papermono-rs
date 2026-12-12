@@ -168,12 +168,12 @@ Do not `idf.py flash` it from this repo.
 
 ## SX1262 sessions
 
-The generic `sx1262-phy` wraps published `lora-phy` 3.0.1 operations and uses
-`lora-modulation` 0.1.5 types with default/LoRaWAN features disabled.
-Registry publication remains disabled pending separate package review.
-Retain upstream parameter validation; program modulation locally with
-computed LDRO and a masked TX bandwidth workaround, per catalog `sx1262`
-Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2 “Workaround”.
+The generic `sx1262-phy` pins both `lora-phy` and `lora-modulation` at the
+revision documented in the dependency guide. Default and LoRaWAN features
+are disabled. Registry publication requires a separate package review.
+Upstream validates and programs modulation with the Semtech LDRO table
+and masked TX bandwidth workaround. Preserve catalog `sx1262` Rev 2.2
+§13.4.5.2 “LoRa Modulation Parameters” and §15.1.2 “Workaround” citations.
 Every chip-I/O method awaits async `SpiDevice` and cooperative BUSY polling.
 Firmware composes NSS with `ExclusiveDevice`, awaits sequences to completion,
 and restores NSS before shutdown/startup recovery after cancellation.

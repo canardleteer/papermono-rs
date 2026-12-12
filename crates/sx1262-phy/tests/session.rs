@@ -482,7 +482,7 @@ fn chip_readback_parameter_bounds_and_upstream_workarounds() {
     assert!(frames.contains(&vec![CMD_SET_RF_FREQUENCY, 0x39, 0x30, 0, 0]));
     assert!(frames.contains(&vec![CMD_SET_MODULATION_PARAMS, 7, 4, 1, 0]));
     assert!(frames.contains(&vec![CMD_SET_PACKET_PARAMS, 0, 8, 0, 16, 1, 0]));
-    // Semtech Rev2.2 §15.1 is local; upstream handles §15.4's IQ workaround.
+    // Upstream handles the §15.1 bandwidth and §15.4 IQ workarounds.
     assert!(frames.contains(&vec![CMD_WRITE_REGISTER, 0x08, 0x89, 4]));
     assert!(frames.contains(&vec![CMD_WRITE_REGISTER, 0x07, 0x36, 4]));
     assert_eq!(encode_sync_word(0x12), SYNC_WORD_PRIVATE);
@@ -490,7 +490,7 @@ fn chip_readback_parameter_bounds_and_upstream_workarounds() {
 }
 
 #[test]
-fn modulation_matrix_matches_datasheet_and_symbol_duration_with_masked_workaround() {
+fn modulation_matrix_matches_datasheet_and_semtech_ldro_with_masked_workaround() {
     // Independent wire values from sx1262 Rev 2.2 §13.4.5.2 Tables 13-47/48/49.
     let spreading_factors = [
         (SpreadingFactor::_5, 5),
@@ -502,17 +502,19 @@ fn modulation_matrix_matches_datasheet_and_symbol_duration_with_masked_workaroun
         (SpreadingFactor::_11, 11),
         (SpreadingFactor::_12, 12),
     ];
+    // The last column is the first SF using LDRO in Semtech SWL2001's
+    // ral_compute_lora_ldro table. 500 kHz has no LDRO-enabled SF.
     let bandwidths = [
-        (Bandwidth::_7KHz, 0x00),
-        (Bandwidth::_10KHz, 0x08),
-        (Bandwidth::_15KHz, 0x01),
-        (Bandwidth::_20KHz, 0x09),
-        (Bandwidth::_31KHz, 0x02),
-        (Bandwidth::_41KHz, 0x0A),
-        (Bandwidth::_62KHz, 0x03),
-        (Bandwidth::_125KHz, 0x04),
-        (Bandwidth::_250KHz, 0x05),
-        (Bandwidth::_500KHz, 0x06),
+        (Bandwidth::_7KHz, 0x00, Some(5)),
+        (Bandwidth::_10KHz, 0x08, Some(5)),
+        (Bandwidth::_15KHz, 0x01, Some(5)),
+        (Bandwidth::_20KHz, 0x09, Some(5)),
+        (Bandwidth::_31KHz, 0x02, Some(5)),
+        (Bandwidth::_41KHz, 0x0A, Some(9)),
+        (Bandwidth::_62KHz, 0x03, Some(10)),
+        (Bandwidth::_125KHz, 0x04, Some(11)),
+        (Bandwidth::_250KHz, 0x05, Some(12)),
+        (Bandwidth::_500KHz, 0x06, None),
     ];
     let coding_rates = [
         (CodingRate::_4_5, 1),
@@ -524,7 +526,7 @@ fn modulation_matrix_matches_datasheet_and_symbol_duration_with_masked_workaroun
     run(sx.startup(&mut ())).unwrap();
     run(sx.set_rf_frequency(915_000_000)).unwrap();
     for (sf, sf_wire) in spreading_factors {
-        for (bw, bw_wire) in bandwidths {
+        for (bw, bw_wire, min_ldro_sf) in bandwidths {
             for (cr, cr_wire) in coding_rates {
                 // Exercise both possible original workaround-bit values as well
                 // as all unrelated bits, including restoration after 500 kHz.
@@ -533,8 +535,7 @@ fn modulation_matrix_matches_datasheet_and_symbol_duration_with_masked_workaroun
                     wire.borrow_mut().returned = vec![original];
                     run(sx.configure_lora_modulation(&BaseBandModulationParams::new(sf, bw, cr)))
                         .unwrap();
-                    let ldro =
-                        u8::from((1_u64 << sf_wire) * 1_000_000 >= u64::from(bw.hz()) * 16_384);
+                    let ldro = u8::from(min_ldro_sf.is_some_and(|minimum| sf_wire >= minimum));
                     let updated = if bw_wire == 6 {
                         original & !4
                     } else {

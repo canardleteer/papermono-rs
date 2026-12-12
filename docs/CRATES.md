@@ -29,7 +29,7 @@ IP2315 crates.
 | RX8130CE | possible later | **constants-in-BSP** | Read `FLAG` `0x1D`. Do not write `SEC`. [nyc-rx8130](not-yet-confirmed.md#nyc-rx8130) |
 | IP2315 | possible later | **constants-in-BSP** | Park via `PYG11` except a gated charge transaction |
 | ST25R3916 | in-tree [`st25r3916`](../crates/st25r3916). [`st25r95`](https://crates.io/crates/st25r95) is a **different** chip | **written-here** | MCU-agnostic `embedded-hal` driver crate in `crates/st25r3916`. I2C `0x50`, `I2C_EN=VDD`. ISO14443-A initiator (WUPA/REQA, anticollision CL1/CL2, SAK read), ISO/IEC 14443-4 (ISO-DEP / T=CL) activation and APDU half-duplex block protocol with chaining/WTX, smart card application discovery (FIDO CTAP, PIV, OpenPGP), target/card emulation profiles (NFC-A, NFC-F, NFCIP-1), PT_Memory layout, and Type 2/4A / NDEF protocol framing. Re-exported with board nets in `m5stack-papermono::nfc`. Confirmed live on C153. [hardware measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md) |
-| SX1262 die | published `lora-phy` 3.0.1 and `lora-modulation` 0.1.5 | **pass-with-wrapper** | Generic [`sx1262-phy`](../crates/sx1262-phy) delegates modem operations and errata workarounds to upstream, adding async transport, diagnostic commands and explicit lifecycle/TX guards. A normal C153 async RX session has confirmed startup/shutdown readbacks and one controlled packet; fault recovery, sustained sessions, timing and TX power remain open. [Upstream comparison](#sx1262-upstream-comparison) |
+| SX1262 die | `lora-phy` and `lora-modulation` at `8131a7b8` | **pass-with-wrapper** | Generic [`sx1262-phy`](../crates/sx1262-phy) delegates modem operations and errata workarounds to upstream, adding async transport, diagnostic commands and explicit lifecycle/TX guards. A normal C153 async RX session has confirmed startup/shutdown readbacks and one controlled packet; fault recovery, sustained sessions, timing and TX power remain open. [Upstream comparison](#sx1262-upstream-comparison) |
 | Stamp LoRa-1262 | none | **constants-in-BSP / module wrapper** | Module rails `LoRa_EN` / `SX_NRST` / `SX_ANT_SW`, 868–923 MHz, FPC in `m5stack-papermono::lora` and [stamp-lora-1262](../.agents/skills/m5stack-papermono-hardware/resources/stamp-lora-1262.md). Confirmed live on C153. [hardware measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md) |
 
 ## Rejected
@@ -109,9 +109,9 @@ workspace lockfile. `esp-bootloader-esp-idf` is only for
 
 ## SX1262 upstream comparison
 
-The wrapper uses published `lora-phy` 3.0.1 and `lora-modulation` 0.1.5,
-with default and LoRaWAN features disabled. Board/chip crates retain Rust
-1.88. Registry publication remains disabled pending separate package review.
+The wrapper pins `lora-phy` and `lora-modulation` to the same upstream
+revision, with default and LoRaWAN features disabled. Board/chip crates
+retain Rust 1.88. Registry publication requires a separate package review.
 The generic wrapper borrows upstream SX126x backends for configuration, standby,
 channel and supported FIFO operations. Lifecycle hooks, TX guard, IRQ snapshots,
 diagnostics, calibration-band cache and timed-RX management remain local.
@@ -127,12 +127,11 @@ Await sequences to completion; cancellation invalidates readiness and requires
 NSS recovery, shutdown and startup before TX. See upstream
 [issue 350](https://github.com/lora-rs/lora-rs/issues/350).
 
-The wrapper retains upstream validation and the IQ workaround from catalog
-`sx1262` Rev 2.2 §15.4.2 “Workaround”. It programs modulation locally per
-§13.4.5.2 “LoRa Modulation Parameters”, using LDRO calculated by
-`lora-modulation` for narrow bandwidths too, and applies the masked
-§15.1.2 bandwidth workaround without accessing upstream private fields. It retains
-SF5/SF6 minimum preambles. Local TX-clamp and timed-RX RTC workarounds follow
+Upstream validates parameters and programs modulation per catalog `sx1262`
+Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters”. It uses Semtech's LDRO table
+and applies the masked §15.1.2 “Workaround” for bandwidth and §15.4.2
+“Workaround” for IQ. It enforces the SF5/SF6 minimum preamble. Local TX-clamp
+and timed-RX RTC workarounds follow
 §15.2.2 and §15.3.2 “Workaround”, preserving unrelated register bits and the
 existing PaperMono PA/OCP command profile. Calibration-band caching follows
 §9.2.1 “Image Calibration for Specific Frequency Bands”.

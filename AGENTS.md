@@ -129,7 +129,7 @@ mutually exclusive. WPA2 only (no WPA3 in the `esp-radio` blob).
 
 ## LoRa lifecycle and verification
 
-`sx1262-phy` wraps published `lora-phy` 3.0.1 chip operations; preserve Semtech
+`sx1262-phy` wraps pinned `lora-phy` chip operations. Preserve Semtech
 catalog `sx1262` section citations when adapting them. Board nets,
 presets and `RadioHooks` stay in `m5stack-papermono::lora`. System I2C
 is borrowed for startup, shutdown and scheduled verification only.

@@ -118,6 +118,15 @@ it does not supply that alternative optimal +14 row. Preserve the
 existing diagnostic settings during this lifecycle change. A separate
 C153 measurement must characterize RF output before changing its profile.
 
+## SX1262 LDRO reference
+
+Catalog `sx1262` Rev 2.2 §6.1.1.4 “Low Data Rate Optimization” recommends
+it for symbol times of about 16.38 ms and above. Semtech's
+[SWL2001](https://github.com/Lora-net/SWL2001) `ral_compute_lora_ldro` table
+also enables it at every spreading factor for bandwidths through 31.25 kHz.
+The pinned LoRa driver follows the reference stack's table. Peers must
+agree on the LDRO setting.
+
 ## SX1262 document and module variants
 
 The [Semtech SX1262 resource listing](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262)

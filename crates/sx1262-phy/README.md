@@ -1,21 +1,20 @@
 # sx1262-phy
 
 An SX1262 `no_std` driver with async `SpiDevice`, BUSY input, caller-supplied
-async delay, and lifecycle/antenna-readiness hooks. Uses published
-[`lora-phy` 3.0.1](https://docs.rs/lora-phy/3.0.1/lora_phy/) and
-[`lora-modulation` 0.1.5](https://docs.rs/lora-modulation/0.1.5/lora_modulation/),
-with default and LoRaWAN features disabled. Requires Rust 1.88; registry
-publication remains disabled pending separate package review.
+async delay, and lifecycle/antenna-readiness hooks. Uses
+[`lora-phy` and `lora-modulation` at revision `8131a7b8`](https://github.com/lora-rs/lora-rs/tree/8131a7b80178d94b29ef9a5bcf7033d9b43ee034)
+with default and LoRaWAN features disabled. Requires Rust 1.88. Registry
+publication requires a separate package review.
 Borrowed upstream backends supply modem configuration, frequency, standby,
 FIFO writes, and the IQ workaround. Local commands retain diagnostics,
 PA/OCP selection, calibration caching, managed RX and guarded timed TX.
 
 Command references use Semtech SX1261/2 Rev 2.2, Dec 2024 (catalog
 `sx1262`), §8.3.1 “BUSY Control Line” and §13 “Commands Interface”.
-After upstream parameter validation, local modulation writes use
+Upstream validates parameters and programs modulation according to
 §13.4.5.2 “LoRa Modulation Parameters” and the masked §15.1.2 “Workaround”
-under “Modulation Quality with 500kHz LoRa Bandwidth”. Upstream still
-applies §15.4.2 “Workaround” for inverted IQ.
+under “Modulation Quality with 500kHz LoRa Bandwidth”. It applies §15.4.2
+“Workaround” for inverted IQ.
 
 ## Caller responsibilities
 
@@ -146,10 +145,10 @@ commands cannot repair invalidated readiness. `release` performs no I/O.
 Upstream [issue 350](https://github.com/lora-rs/lora-rs/issues/350) describes
 why command processing futures need care around cancellation.
 
-`BaseBandModulationParams::new` computes LDRO from symbol duration. The wrapper
-writes that value locally without accessing private upstream fields and
-rejects inconsistent manual overrides. Upstream SF/BW/CR and frequency
-validation is retained, including the low-frequency bandwidth restriction.
+`BaseBandModulationParams::new` uses the Semtech SWL2001 LDRO table. The
+table enables LDRO at every spreading factor for bandwidths through 31.25 kHz.
+The wrapper rejects inconsistent manual LDRO overrides. Upstream validates
+SF/BW/CR and frequency, including the low-frequency bandwidth restriction.
 Modulation must precede packet configuration. SF5/SF6 preambles are raised to
 twelve symbols. `lora_airtime_us` includes optional CRC and 16-bit preambles,
 uses u64 arithmetic, and follows
