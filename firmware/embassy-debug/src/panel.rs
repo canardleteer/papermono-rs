@@ -107,7 +107,9 @@ fn report(result: Result<OtpRefresh, PanelError>) -> Result<(), PanelError> {
             Ok(())
         }
         Err(error) => {
-            LAST_MODE.store(NO_STAMP, Ordering::Relaxed);
+            if !matches!(error, RefreshError::InvalidPlaneLengths { .. }) {
+                LAST_MODE.store(NO_STAMP, Ordering::Relaxed);
+            }
             esp_println::println!("simple-debug: panel_error {error:?}");
             Err(error)
         }
