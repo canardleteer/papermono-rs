@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "PaperMono host CLI: USB inventory, snapshots, and host-only builds"
 publish = false
 edition.workspace = true
-# Matches papermono-host and espflash 4.7; board crates retain Rust 1.88.
+# Keep the same compiler floor as papermono-host.
 rust-version = "1.95"
 license.workspace = true
 repository.workspace = true

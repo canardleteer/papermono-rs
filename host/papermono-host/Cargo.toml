@@ -5,7 +5,7 @@ description = "Host API for PaperMono / PaperMono-Lite USB detect, snapshots, an
 readme = "README.md"
 publish = true
 edition.workspace = true
-# espflash 4.7 requires Rust 1.95; board crates retain the workspace minimum.
+# The host compiler floor follows the espflash library.
 rust-version = "1.95"
 license.workspace = true
 repository.workspace = true

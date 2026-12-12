@@ -15,9 +15,7 @@ simple-debug: hb t=12 btn_a=1 btn_b=0
 simple-debug: edge t_ms=1250 btn_a=1->0
 ```
 
-Use Xtensa Rust 1.100. Check the installed compiler with
-`rustc +esp --version`.
-See the [dependency stack](../../docs/dependencies.md).
+Set up the [Xtensa toolchain](../../docs/getting-started.md#the-firmware-xtensa).
 
 On the unit:
 

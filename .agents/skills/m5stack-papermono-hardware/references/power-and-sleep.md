@@ -20,18 +20,10 @@ Official product notes:
 - Power off: two presses in succession
 - Download: hold ~2 s until the red LED blinks, then release
 
-**Lite (`C153-Lite`, 2026-09-02, operator stopwatch):**
-short press ~0.25 s **resets** (red off during reboot,
-solid red after). Hold to first blink **~2 s** (matches
-the official note). The blinking die is the small red
-next to the power button (`LED_EN_PP`), not the RGB
-window. Double-press gap is too short to time; with USB
-unplugged the lamp and red go fully off; one short press
-turns the unit back on. Not a current measurement.
-`C153` still
-[nyc-power-button](../resources/not-yet-confirmed.md#nyc-power-button)
-/
-[measure.md](measure.md).
+On `C153-Lite`, a short press of about 0.25 s resets the ESP, and a hold
+of about 2 s reaches download mode. The small red `LED_EN_PP` beside the
+button blinks. With USB unplugged, a double press turns the unit off.
+[Open power-button measurements](../resources/not-yet-confirmed.md#nyc-power-button).
 
 ## Rail levels (not a series stack)
 
@@ -70,34 +62,15 @@ Sheet `BATT_LVP` power-on recovery includes **5VIN
 inserted**. A USB-in `SYS_CMD` off can bounce straight
 back to L2.
 
-**Lite RTC trial (stopped 2026-09-02).** Code is
-`embassy-debug` `--features sleep` (default **off**). Do
-not resume unless asked. Human watched the front lamp
-only; no current meter.
+On `C153-Lite`, a PMIC shutdown attempt with USB connected did not keep
+the lamp off. After USB was unplugged, the lamp returned in 2–3 s in the
+same boot. CDC reported `sleep abort` and `VIN`/`RSTBTN` wake sources.
+Confirm RTC and IMU wake separately. [Wake checks](../resources/not-yet-confirmed.md#nyc-pm1-wake).
 
-- USB-in `SYS_CMD`: lamp never stayed dark. CDC went
-  silent like `monitor --reset`. Sheet recovery: 5VIN
-  present.
-- Unplug after lamp-on: lamp **does** go off. It came
-  back in **2–3 s**. Not a 10 s RTC G0 wake.
-- CDC same boot both times: `reset=chip_power_on`,
-  `sleep abort`, `wake src=0a` then `08` (`VIN` /
-  `RSTBTN`, never `EXT_WAKE` `0x20`). ESP never lost
-  power. `rtc_flag=31` at bring-up (leftover TF/AF).
-- 3 s matches the G0-idle timeout: shutdown was never
-  sent. An earlier 2 s match was `SYS_CMD` then
-  firmware restored the lamp (`ALIVE_AFTER_OFF`).
-- PWM0 `0` turns the lamp off; `PYG3` must stay high
-  for it to light. Rear charge LED stays red on USB.
-- Official timer for 10 s is RX8130 TSEL 64 Hz, count
-  640, TE last; `FLAG` W0C `0xAF` / `0xA7`. Not proven
-  here. IMU G4 and touch `ext0` not tried.
+### Interactive button sleep and wake
 
-[nyc-pm1-wake](../resources/not-yet-confirmed.md#nyc-pm1-wake)
-stays open. C153 remains unmeasured for this item.
-
-**Lite interactive button sleep and wake (measured 2026-09-03, `C153-Lite`).**
-Implemented in `embassy-debug-fw` (enabled by default under `sleep` feature).
+The Embassy `sleep` feature uses ESP32-S3 light sleep. Observed on
+`C153-Lite`:
 
 - **Trigger:** Holding BUTTON A (GPIO2) for ~2 s enters light sleep.
 - **Display:** Panel renders "sleeping, press A or B for 1 second to restart".
@@ -135,24 +108,14 @@ enables the gate by driving M5IOE1 `PYG11` high, waits 2 ms for the rail/bus to
 settle, and then polls the IP2315 status register up to 64 times in a retry
 loop to verify communication readiness before reading charge state.
 
-**Lite (`C153-Lite`, 2026-09-02):** one gated boot
-transaction, USB in. M5PM1 `VBAT` 4198 mV, `VIN` 5012 mV,
-`PWR_SRC` `0x05` (battery + 5VIN), `CHG_EN` on. IP2315
-address ACK was **0** while `PYG11` was high and **0**
-after park. Rear window LED stayed red (operator: that
-lamp is red whenever USB is charging; no color change).
-No IP2315 current or done bit. Matches the sheet’s LED
-vs I2C mux more than a hung bus (VBAT was not low).
-`C153` still
-[nyc-charge-stat](../resources/not-yet-confirmed.md#nyc-charge-stat).
+On `C153-Lite` with USB connected, M5PM1 reported battery and VIN present
+and charging enabled. IP2315 NAKed when gated on and after isolation.
+Charge current and completion remain open on both SKUs. See
+[charge status](../resources/not-yet-confirmed.md#nyc-charge-stat).
 
-**Lite live battery telemetry (`C153-Lite`, 2026-09-03):** M5PM1 ADC
-`VBAT` 4190 mV, `VIN` 5030 mV. `m5pm1::battery_percent` maps the 1S LiPo
-linear discharge curve (3300 mV cutoff = 0%, 4150 mV full = 100%).
-The `embassy-debug-fw` Legend card displays a live proportional battery
-outline gauge, fill bar, percentage / mV readout, USB power source state
-(`PWR_SRC` / `VIN >= 4400 mV`), and auto-refreshes every 60 seconds with
-IP2315 kept safely parked off the system I2C bus.
+The Embassy Legend card uses M5PM1 ADC readings and refreshes every
+60 s with IP2315 isolated. `m5pm1::battery_percent` maps 3300–4150 mV
+linearly to 0–100%. USB power is detected through `PWR_SRC` and VIN.
 
 ## Frontlight
 
@@ -174,16 +137,10 @@ and does not drive hardware. CrossPoint Reader’s warmth
 slider is gated on `hasColorTemperature()` (cool **and**
 warm GPIOs). That is true on X4 Pro / Murphy M4, not here.
 
-**Lite (`C153-Lite`, 2026-09-01):** right-edge slide
-**changes brightness** with G3 / PWM0. Earlier the same
-day, PWM1 writes left the lamp constant. Not a lux or
-percent meter.
-
-**Lite (2026-09-02, rail verification):** PWM0 `lamp=1024` with
-`PYG3` (`EPD_VDD`) off left the lamp **dark**. The same
-duty after `PYG3` high (no `EPD_RST`, no OTP) was **on**.
-AW9967 needs that L3B rail, not only G3 PWM. C153 remains unmeasured for this item.
-[nyc-frontlight](../resources/not-yet-confirmed.md#nyc-frontlight).
+On `C153-Lite`, G3 `PWM0` changes lamp brightness. At the same duty, the
+lamp stays dark with `EPD_VDD` off and lights with it on. The test used
+`PYG3` without resetting or refreshing the panel. Verify this rail
+prerequisite on `C153`. [Frontlight check](../resources/not-yet-confirmed.md#nyc-frontlight).
 
 ## Do not
 

@@ -127,9 +127,8 @@ impl CdcListen {
     /// pulse and not `--after watchdog-reset`. Default listen leaves
     /// the lines deasserted.
     ///
-    /// Lite live (2026-09-01): after this pulse, 25 s CDC listen got
-    /// 0 bytes; `303a:1001` stayed enumerated; ACM did not reappear.
-    /// Do not use it to recapture `t=0`. Short-press red instead.
+    /// On C153-Lite, CDC can stay silent while `303a:1001` stays enumerated.
+    /// Short-press the red power button to recapture `t=0`.
     pub fn usb_jtag_serial_reset(&self) -> Result<(), Error> {
         let comm = self.comm.as_ref().ok_or_else(|| {
             Error::Device("CDC comm interface closed before USB-JTAG reset".into())

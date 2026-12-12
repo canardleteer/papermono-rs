@@ -7,7 +7,7 @@ Primary table source: the **PinMap** heading on
 [PaperMono-Lite](https://docs.m5stack.com/en/core/PaperMono-Lite)
 ([catalog.md](catalog.md)). Those HTML pages can change; re-read
 them when a net disagrees with this file. Dated **view as
-markdown** snapshot (2026-10-01):
+markdown** snapshots:
 [official-html/SOURCE.md](../resources/official-html/SOURCE.md).
 SKU column: `C153, C153-Lite` or `C153`.
 
@@ -72,11 +72,7 @@ One bus: SDA=47, SCL=48, schematic `IIC PULL_UP`. Chip caps:
 M5PM1/M5IOE1 100 kHz default / 400 kHz; FT6336G SCL 10–400 kHz;
 IP2315 400 kbps; ESP32-S3 Fast 400 kbit/s. Vendor examples are
 often 100 kHz. Do not assume 400 kHz until measured.
-Lite (2026-09-02) advertised scan after official `begin`
-and FT EN/RST: `ack=32,38,4f,68,6e` (RTC / FT / board IOE /
-IMU / PM1) and `nak=50,6f,75` (leftover NFC / UM IOE /
-parked IP2315). C153 (2026-09-05) with M5IOE1 `PYG4`
-asserted: `ack=32,38,4f,50,68,6e`; `0x50` is ST25R3916.
+See [observed I2C rosters](measure.md#shared-peripherals).
 
 M5PM1 and M5IOE1 GPIO outputs default **open-drain** (including
 PWM). Pull-up or push-pull, or the pin does not drive high.
@@ -149,7 +145,7 @@ The extract names SX1262, ST25R3916, `PYB_NFC_EN`, and LoRa
 SPI nets. Lite page-05 extract also says `PYB_NFC_EN is a
 spare GPIO pin`. Gallery still **draws** the RFID and Stamp
 blocks. That is not DNP.
-**Lite idle (2026-09-02):** GPIO5 / GPIO6 / GPIO21 as
+**C153-Lite idle.** GPIO5 / GPIO6 / GPIO21 as
 inputs (no pull, not driven): CDC
 `leftover lora_irq=0 nfc_irq=0 sx_busy=0`. Do not drive
 those nets as extra GPIO until
@@ -176,10 +172,8 @@ C153 `PYG2` antenna control is held high for the complete SX1262 session,
 including RX, TX, standby and channel changes. Board `RadioHooks` owns
 reset, rail and antenna sequencing. Startup enables the rail, waits 200 ms,
 asserts reset for 100 ms with antenna high, then releases reset and waits
-200 ms before BUSY readiness. These tutorial-derived timings are host-tested
-and their actual delays still await measurement. A normal C153 RX session on
-2026-10-02 confirmed startup/shutdown readbacks and one packet; fault recovery,
-sustained operation and TX output remain open. Generic `sx1262-phy` delegates
+200 ms before BUSY readiness. See
+[observed C153 LoRa behavior](measure.md#lora). `sx1262-phy` delegates
 modulation, the Semtech LDRO table and the masked bandwidth workaround to
 the pinned upstream drivers. `RadioContext` borrows system I2C for each
 board control and readback call. Confirmation fields and source encodings

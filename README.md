@@ -16,11 +16,9 @@ The generic [`sx1262-phy`](crates/sx1262-phy) wraps pinned `lora-phy` with
 awaited chip I/O and explicit lifecycle and TX-readiness hooks.
 `simple-debug-fw` and `embassy-debug-fw` are workspace members,
 not default-members.
-Board/chip crates require Rust 1.88. Host tools require 1.95. Both firmware
-images require Xtensa Rust 1.100. The [dependency stack](docs/dependencies.md)
-records releases, revision pins, and host verification commands.
 The [CI workflow](.github/workflows/ci.yml) runs the host and Xtensa gate on
-every pull request and push to `main`.
+every pull request and push to `main`. See
+[Dependencies and validation](docs/dependencies.md) for local checks.
 
 - Host tools are: `cargo xtask` over `host/papermono-host`.
 - **Read [docs/SAFETY.md](docs/SAFETY.md) before flashing or
@@ -46,11 +44,9 @@ every pull request and push to `main`.
 
 ## Hardware Verification
 
-Hardware features not yet measured on physical devices remain
-documented vendor intent. The open measurement list is tracked
-in [`nyc-*`](docs/not-yet-confirmed.md). Consult the
-[tool verification ledger](docs/firmware-snapshot-management.md#tool-verification-ledger)
-before treating a command as verified on target hardware.
+Hardware observations are scoped to the tested SKU and conditions.
+See [measured hardware](.agents/skills/m5stack-papermono-hardware/references/measure.md)
+and [open measurements](docs/not-yet-confirmed.md).
 
 ### PaperMono + PaperMono-Lite Setup
 
@@ -88,7 +84,7 @@ The default firmware detects board hardware at startup and operates PaperMono
    Lite-only builds, passing
    `--no-default-features --features lite` completely compiles out all
    `C153` radio driver crates and dependencies at compile time, reducing
-   flash consumption. See [verified build sizes](docs/dependencies.md#verification-record).
+   flash consumption. See [firmware build commands](docs/dependencies.md#package-firmware-variants).
 
 ## Firmware Examples
 

@@ -6,10 +6,7 @@ It proves **intent and ordering**, never electrical fact.
 Do not treat it as a live dump of a shipping unit, and do not
 flash it from this skill.
 
-Pinned while writing this page: commit
-`c1099107271d31a0678d661a896e2b04dbb331ea` (2026-08-10,
-README firmware **V1.2**). ESP-IDF **v5.5.1**, target
-`esp32s3`. Re-read upstream if a later tag disagrees.
+Reference source: [factory demo V1.2](https://github.com/m5stack/M5PaperMono-UserDemo/tree/c1099107271d31a0678d661a896e2b04dbb331ea).
 
 Product-page aliases in that README:
 [C153](https://docs.m5stack.com/en/products/sku/C153) and
@@ -153,13 +150,10 @@ Detect polarity:
 
 ## LoRa (`hal_lora.cpp`, `C153` only)
 
-This is the dated V1.2 HAL at the 2026-08-10 pin above. Its startup
-raises the rail, sets antenna HIGH/reset LOW, holds reset for 100 ms,
-then waits 20 ms after release. The current Arduino tutorial instead
-uses rail-first 200/100/200 ms timing and sets antenna LOW for RX;
-the antenna conflict remains unresolved. Keep this HAL as historical
-comparison; current policy and source qualifications live in
-[sources.md](sources.md#papermono-lora-startup-timing).
+The V1.2 HAL raises the rail, sets antenna HIGH and reset LOW, holds
+reset for 100 ms, then waits 20 ms after release. Compare the tutorial
+sequence and repository policy in
+[LoRa startup sources](sources.md#papermono-lora-startup-timing).
 
 GPIOs match the pin table (MOSI 38, MISO 40, SCK 39, NSS 41,
 DIO1 5, BUSY 21). Enable M5PM1 `GPIO_NUM_2`, reset
@@ -221,13 +215,8 @@ UserDemo CSV (intent in source; **Lite stock matches**):
 | phy_init | data/phy | `0xf000` | `0x1000` |
 | factory | app/factory | `0x10000` | `0xF00000` |
 
-Lite capture 2026-09-01 parsed that table at `0x8000`
-([measure.md](measure.md)). C153 is also confirmed
-([measure.md](measure.md)).
-
-Lite factory app descriptor: project `PaperMono-UserDemo`,
-IDF `v5.5.1`, version `c78f6c5-dirty`, date Aug 6 2026 —
-not the GitHub V1.2 pin (`c109910`).
+See [stock partitions and app descriptor](measure.md#factory-flash) for
+observations on both SKUs.
 
 `sdkconfig.defaults`: octal SPIRAM, CPU 240 MHz
 (`CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240`),

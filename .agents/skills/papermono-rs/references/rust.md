@@ -31,14 +31,10 @@ Observed silicon:
 
 ## Host toolchain (`cargo xtask`)
 
-Host tools require Rust 1.95. Both firmware examples use Xtensa Rust 1.100.
-Selected releases, the approved radio release candidate, TrouBLE and Embassy
-crypto pins, and the RNG seeding order
-and reproducible checks are in
-[dependencies.md](../../../../docs/dependencies.md). `radio` alone enables
-the AES-128 ECB/CMAC and P-256 ECDH software driver registrations. Seed the
-ChaCha12 Embassy RNG from HAL TRNG with its ADC source enabled, then drop
-the TRNG and source before wireless starts. Unseeded calls fail explicitly.
+Use the [dependency guide](../../../../docs/dependencies.md) for build and
+validation toolchains. The firmware's `radio` feature enables the BLE
+crypto drivers. Seed the Embassy RNG from HAL TRNG with the ADC entropy
+source enabled. Release the TRNG and ADC source before wireless startup.
 
 USB-C is Espressif USB-Serial/JTAG (`303a:1001`), not a QinHeng
 CH343. Download is a power-button hold (~2 s until the red LED
@@ -52,14 +48,8 @@ Do not open a port unless a human asked.
 
 ### One-time install
 
-```shell
-cargo install espup --locked
-cargo install espflash --version 4.7.0 --locked
-espup install --targets esp32s3 --toolchain-version 1.100.0.0
-. "$HOME/export-esp.sh"
-```
-
-`espup` provides the Xtensa compiler. `build-fw` runs host-only
+Follow [Xtensa setup](../../../../docs/getting-started.md#the-firmware-xtensa).
+`build-fw` runs host-only
 `save-image --flash-size 16mb`. The host user needs `dialout`.
 `monitor` also needs the
 [usbfs udev rule](xtask.md#usbfs-udev-for-monitor).
@@ -147,8 +137,8 @@ A release / B press edges with 3-sample IMU hysteresis
 
 `sx1262-phy` is a host-testable `no_std` wrapper around pinned `lora-phy`
 and `lora-modulation`. Default and LoRaWAN features are disabled. Registry
-publication requires a separate package review. Board/chip crates keep Rust
-1.88. Upstream validates and programs modulation with the Semtech LDRO
+publication requires a separate package review. Upstream validates and
+programs modulation with the Semtech LDRO
 table and masked bandwidth workaround. Catalog `sx1262` Rev 2.2 §13.4.5.2
 “LoRa Modulation Parameters” and §15.1.2 “Workaround” govern the chip. Chip I/O
 awaits async `SpiDevice`, BUSY input and caller-supplied async delay.

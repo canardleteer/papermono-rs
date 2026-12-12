@@ -63,23 +63,12 @@ The module interfaces with the ESP32-S3, M5PM1 PMIC, and M5IOE1 expander:
    3.0 V via DIO3 (`set_dio3_as_tcxo_ctrl`), and internal regulator set to
    `REGULATOR_LDO`.
    The current M5Stack LoRa tutorial instead sets PYG2 LOW for RX.
-   That conflicts with the historical HIGH reception evidence and
+   That conflicts with the C153 reception with antenna control HIGH and
    retained session policy; [the source inventory](../references/sources.md#papermono-lora-antenna-and-power-conflicts)
    keeps the RX polarity unresolved pending C153 RF measurements.
 
-6. **Confirmed Live Verification**:
-   Hardware verified live on PaperMono (`C153`) (2026-09-05):
-   - SPI interface, status queries (`0xC0` → `0xAA` `STBY_RC`), and power
-     gating via M5PM1 `G2` and M5IOE1 `PYG10`.
-   - Bench-safe test TX pings clamped to +14 dBm (25 mW) with 60 mA OCP.
-   - Live over-the-air packet demodulation of 50-byte Meshtastic LongFast
-     broadcast frames on 906.875 MHz (SF11 / BW 250 kHz / CR 4/5 /
-     Sync Word `0x24B4`) at -107 dBm RSSI, -16 dB SNR, confirming the
-     complete RF receive chain through the built-in FPC antenna.
-   - Continuous 104-channel US915 sweeper with double-duty scanning.
-
-   These historical results do not validate the current reset timing,
-   lifecycle readback policy, fitted module revision or actual TX power.
+See [C153 LoRa observations](../references/measure.md#lora) for receive
+and lifecycle evidence.
 
 ## Session control and confirmation
 
@@ -88,17 +77,15 @@ Software policy for PaperMono (`C153`): enable `LoRa_EN`, wait
 hold reset for `RESET_HOLD_MS` (100 ms), release reset and wait
 `BOOT_SETTLE_MS` (200 ms), then check BUSY readiness. The rail-first reset
 sequence follows the current [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora)
-`enableLoRaHardware`, reviewed 2026-10-01. Host mocks check operation
-order and durations; electrical settling still needs C153 confirmation.
+`enableLoRaHardware`. Electrical settling still needs C153 confirmation.
 Confirm antenna output mode, push-pull drive, high latch and sampled high
 before marking the session ready. Shutdown invalidates readiness first,
 asserts reset, lowers antenna control, disables the rail, then confirms
 low latch and sampled low. Remaining cleanup steps run after failures.
 The older official [M5PaperMono-UserDemo LoRa HAL](https://github.com/m5stack/M5PaperMono-UserDemo/blob/c1099107271d31a0678d661a896e2b04dbb331ea/main/hal/hal_lora.cpp)
-(reviewed firmware V1.2, 2026-08-10) raises the rail, sets antenna-high
-and reset-low, waits 100 ms before release, then 20 ms afterward.
-Keep that dated sequence as comparison, rather than treating it as
-the current tutorial's timing or a measurement of the new lifecycle.
+raises the rail, sets antenna-high and reset-low, waits 100 ms before
+release, then 20 ms after release. See the
+[source comparison](../references/sources.md#papermono-lora-startup-timing).
 
 Keep `SX_ANT_SW` high across RX, TX, standby and frequency changes.
 The current tutorial's LOW-during-RX example remains a documented
@@ -123,10 +110,10 @@ registry publication remain separate.
 | `GPIO_DRV_L`, bit 1 = 0 | PYG2 push-pull drive | Same M5IOE1 sections |
 | `GPIO_O_L`, bit 1 | PYG2 output latch | Same M5IOE1 sections |
 | `GPIO_I_L`, bit 1 | PYG2 sampled level | Same M5IOE1 sections |
-| `REG_TX_MODULATION` 0x0889, `TX_MODULATION_BW_MASK` bit 2 | Local masked update: clear for 500 kHz LoRa BW, set otherwise | `sx1262` §15.1.2 “Workaround” |
+| `REG_TX_MODULATION` 0x0889, `TX_MODULATION_BW_MASK` bit 2 | Upstream masked update: clear for 500 kHz LoRa BW, set otherwise | `sx1262` §15.1.2 “Workaround” |
 | `LORA_BW_7_KHZ` / `LORA_BW_10_KHZ` / `LORA_BW_15_KHZ` / `LORA_BW_20_KHZ` / `LORA_BW_31_KHZ` / `LORA_BW_41_KHZ` / `LORA_BW_62_KHZ` | 0x00 / 0x08 / 0x01 / 0x09 / 0x02 / 0x0A / 0x03 (7.81 / 10.42 / 15.63 / 20.83 / 31.25 / 41.67 / 62.50 kHz) | `sx1262` §13.4.5.2 “LoRa Modulation Parameters”, Table 13-48 |
 | `LORA_BW_125_KHZ` / `LORA_BW_250_KHZ` / `LORA_BW_500_KHZ` | 0x04 / 0x05 / 0x06 | Same section and table |
-| `SpreadingFactor::_5`…`SpreadingFactor::_12` (`LORA_SF7`…`LORA_SF12` constants), `LORA_CR_4_5`…`LORA_CR_4_8`, `LORA_LDRO_OFF` / `ON` | SF 5…12; CR 0x01…0x04; LDRO 0x00 / 0x01 from `lora-modulation` symbol duration | `sx1262` §13.4.5.2 “LoRa Modulation Parameters”, Tables 13-47/49/50 |
+| `SpreadingFactor::_5`…`SpreadingFactor::_12` (`LORA_SF7`…`LORA_SF12` constants), `LORA_CR_4_5`…`LORA_CR_4_8`, `LORA_LDRO_OFF` / `ON` | SF 5…12; CR 0x01…0x04; LDRO 0x00 / 0x01 from the Semtech LDRO table | `sx1262` §13.4.5.2 “LoRa Modulation Parameters”, Tables 13-47/49/50 |
 | IQ polarity, 0x0736 bit 2 | Clear for inverted IQ, set for standard IQ; delegated to upstream | `sx1262` §15.4.2 “Workaround” |
 | `REG_TX_CLAMP_CONFIG`, 0x08D8, `TX_CLAMP_MASK` 0x1E | Set PA-clamp threshold bits while preserving unrelated bits | `sx1262` §12.1 “Registers”, §15.2.2 “Workaround” |
 | `REG_RTC_CONTROL`, 0x0902 = 0 | Stop RTC after timed reception, including early stop | `sx1262` §15.3.2 “Workaround” |
@@ -141,26 +128,6 @@ verification totals and cleanup status. `lora_metrics` preserves fractional
 packet readings alongside the existing whole-unit records. These records become
 live measurements when captured on a physical board named by SKU.
 
-### C153 async receive capture (2026-10-02)
-
-The `embassy-debug` image used on 2026-10-02 completed one normal receive
-session on
-PaperMono (`C153`). Startup reported PYG2 output mode, push-pull drive, latch,
-and sampled level high; shutdown reported output mode/drive retained with
-latch/sample low. `lora_session` reported two checks, zero failures, and clean
-cleanup. During the session it received one 18-byte packet at 917.625 MHz with
-`rssi=-72 dBm`, `snr=7 dB`; the logged preview endpoints were `0x48` and `0x54`,
-matching the first and fourth bytes of the one-shot Heltec payload. Fractional
-telemetry reported RSSI `-144` half-dBm and SNR `30` quarter-dB. The bridge
-reported TX complete, not timed out, 18 bytes, at a requested `-9 dBm`.
-
-This confirms one current async RX path and its normal startup/shutdown digital
-readbacks on this unit. It does not measure radiated TX power or confirm the
-current reset delays, BUSY/NSS timing, fault recovery, sustained-session
-behavior, or the C153 local ping's three-check log. The firmware's subsequent
-GPIO4 falling-edge stop change was not flashed or physically tested in this
-session; see the remaining [NYC items](not-yet-confirmed.md#nyc-lora-session-recovery).
-
 ## Module variants and PA settings
 
 The official [Stamp product comparison](https://docs.m5stack.com/en/stamp/Stamp_LoRa-1262)
@@ -170,9 +137,9 @@ the 12-pin FPC connector. These connectors describe module variants;
 they do not establish which module revision is fitted to a physical C153.
 Use PaperMono's wiring for its PYG2 control.
 
-The historical “+14 dBm” diagnostic uses command +14, PA duty cycle 2
-and hpMax 3. This is retained, but differs from the cached datasheet's
-optimal +14 reference row. Actual output power requires measurement.
+The diagnostic uses command +14, PA duty cycle 2 and hpMax 3. The cached
+datasheet's optimal +14 reference uses a different PA setting. Measure
+physical output with the fitted module and matching network.
 The current PaperMono LoRa tutorial also requests 22 dBm but labels
 its TX display 16 dBm; that unresolved example mismatch does not
 justify changing the retained PA/OCP profile.

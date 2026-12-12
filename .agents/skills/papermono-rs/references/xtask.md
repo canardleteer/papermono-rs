@@ -17,10 +17,6 @@ connect or listen take the [USB session lock](#usb-session-lock).
 Do not open a port unless a human asked. Silicon facts live in
 [m5stack-papermono-hardware measure.md](../../m5stack-papermono-hardware/references/measure.md).
 
-Implemented is not proven. Read the
-[tool verification ledger](#tool-verification-ledger) before
-assuming a command works on a unit.
-
 ## Catalog
 
 | Command | USB? | How to use it |
@@ -75,55 +71,6 @@ The following xtask features are excluded by design:
 | `simple-debug --features operator` | Attended session not needed on USB-Serial/JTAG |
 | `flash-app --allow-unknown-layout` | Lite factory geometry is known (`0x10000` / `0xF00000`) |
 | `monitor --acm-tty` | Papermono is usbfs CDC. ACM DTR is unreliable |
-
-## Tool verification ledger
-
-Dated live results below describe earlier releases. The current dependency
-stack has host verification. See
-[dependencies.md](../../../../docs/dependencies.md). `fs4` 1.1 retains
-nonblocking contention refusal, matching ancestor inheritance and release
-on drop. SHA-256 identities and snapshot strings retain their encoding.
-
-Status vocabulary (only these):
-
-- **Host-only tested** — `ci`, clap tests, or a command that never
-  opens a port. Name what ran.
-- **Live tested** — that exact command ran on a named SKU. Record
-  date and what was observed (VID:PID / product / by-id shape). No
-  MAC, iSerial, or dump paths.
-- **Implemented, not live-tested** — code exists; silicon is
-  unproven.
-- **Stub** — intentional refuse.
-- **Not ported** — command does not exist.
-
-Rules for advancing a row:
-
-1. Do not run a live command unless a human asked in that message.
-2. Do not skip a precondition that is still
-   **Implemented, not live-tested**. `--probe`, backup, confirm
-   `--capture`, restore `--capture`, `monitor`, and `flash-app`
-   are **Live tested** on Lite.
-   A Lite result does not confirm `C153`.
-3. A result on `C153-Lite` does not confirm `C153`.
-4. Silicon facts go to the hardware skill. This table is **tool**
-   status.
-
-The same rows are in
-[firmware-snapshot-management.md](../../../../docs/firmware-snapshot-management.md#tool-verification-ledger).
-
-| Command | Status | SKU / date | Note |
-| --- | --- | --- | --- |
-| `ci` | Host-only tested | host / 2026-12-11 | 243 tests per host feature configuration, all 16 Xtensa checks, formatting, Markdown lint, dependency usage and zero audit vulnerabilities |
-| `detect-connected` | Live tested | `C153-Lite` / 2026-08-31 | Run and download: `303a:1001`. iSerial redacted |
-| `detect-connected --probe` | Live tested | `C153-Lite` / 2026-08-31 | Download, `NoReset`: ESP32-S3 v0.2, 40 MHz, 16 MB. MAC redacted |
-| `backup-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--name stock-lite` 16 MB capture. Do not commit dumps |
-| `confirm-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--capture stock-lite` matched. No `--capture` untested |
-| `restore-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--yes --capture stock-lite`. `--part` / `original/` untested |
-| `monitor` | Live tested | `C153-Lite` / 2026-09-01; `C153` / 2026-10-02 | Custom `embassy-debug` image produced CDC heartbeat and LoRa RX/control/session records. [udev](#usbfs-udev-for-monitor) |
-| `monitor --reset` | Live tested | `C153-Lite` / 2026-09-01 | DTR/RTS: 0 CDC bytes. Not a recapture path |
-| `vet-idle-log` | Host-only tested | host / 2026-09-01 | Parser in `papermono-log`. `--image embassy-debug` |
-| `build-fw` | Host-only tested | host / 2026-12-11 | Both images default/pruned Lite, plus Embassy all features and radio-disabled, linked and packed with espflash 4.7 |
-| `flash-app` | Live tested | `C153-Lite` / 2026-09-01 | `factory` at `0x10000`. Short-press red after |
 
 ## USB session lock
 

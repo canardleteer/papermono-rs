@@ -31,9 +31,8 @@ are wiring evidence, not a flash path here.
 Official docs and firmware are specifications and software
 intent, not measurements of our units. Live results for both
 PaperMono (`C153`) and PaperMono-Lite (`C153-Lite`) are in
-[measure.md](references/measure.md). Name the SKU and date for
-each live result. Do not copy results between variants. Remaining
-questions live in
+[measure.md](references/measure.md). Record the SKU and test conditions for
+each observation. Remaining questions live in
 [not-yet-confirmed.md](resources/not-yet-confirmed.md).
 
 ## How to read this skill
@@ -48,8 +47,7 @@ questions live in
    [references/measure.md](references/measure.md). Chip, flash,
    USB, flash, factory-image, and peripheral results on both
    SKUs. Name the SKU. A result on one variant does not confirm
-   the other. Read this ledger rather than assuming this summary
-   covers every measurement.
+   the other.
 4. **Enclosure** —
    [references/enclosure.md](references/enclosure.md). Where keys,
    USB-C, and the SD slot sit. Vendored product photos:
@@ -61,11 +59,8 @@ questions live in
    checked revisions:
    [catalog.md](references/catalog.md).
 6. **Official docs and firmware catalog** —
-   [references/catalog.md](references/catalog.md). Dated exports
-   of the two product pages (current review: 2026-10-01; prior
-   snapshot retained):
-   [resources/official-html/SOURCE.md](resources/official-html/SOURCE.md).
-   Living HTML can still change.
+   [references/catalog.md](references/catalog.md). See the
+   [product-page snapshots](resources/official-html/SOURCE.md).
    The current PaperMono LoRa tutorial supplies reset timing; its RX
    antenna and TX power-label conflicts remain open in
    [sources.md](references/sources.md#papermono-lora-antenna-and-power-conflicts).
@@ -279,7 +274,7 @@ TRM. The cache does **not** replace the pin map or enclosure.
 
 It does not help for board wiring you already have from official
 pin tables, or for third-party project structure. Official
-product-page HTML as **view as markdown** (2026-10-01) lives
+product-page HTML as **view as markdown** lives
 in
 [resources/official-html/](resources/official-html/SOURCE.md).
 That is not a datasheet cache. Do not invent a second
@@ -362,7 +357,7 @@ that probe succeeds. Mic, SD, and LoRa init stay deferred.
 | Official UserDemo eval HAL | [references/user-demo.md](references/user-demo.md) |
 | M5GFX `Panel_SSD1677_4Gray` / OTP-Demo panel SPI | [references/display.md](references/display.md), [references/cpp-platformio.md](references/cpp-platformio.md) |
 | Official URLs, firmware list | [references/catalog.md](references/catalog.md) |
-| Official HTML **view as markdown** (2026-10-01) | [resources/official-html/SOURCE.md](resources/official-html/SOURCE.md) |
+| Official HTML **view as markdown** | [resources/official-html/SOURCE.md](resources/official-html/SOURCE.md) |
 | Vendor datasheets (catalog; local cache) | [resources/datasheets.md](resources/datasheets.md) |
 | Conflicts and citations | [references/sources.md](references/sources.md) |
 | Measurement backlog | [resources/not-yet-confirmed.md](resources/not-yet-confirmed.md) |
@@ -424,13 +419,9 @@ drive, latch and sampled level. Initial pre-TX verification cadence is
 one; twenty or forty requires deliberate configuration and C153 evidence.
 Failures invalidate readiness, warn on serial and trigger cleanup.
 
-This software policy has host tests. One normal async receive session on
-physical `C153` (2026-10-02) confirmed the startup/high and shutdown/low
-digital readbacks and received one controlled 18-byte packet; details are in
-[measure.md](references/measure.md). That does not validate the local ping's
-three-check record, failure recovery, sustained sessions, rail/reset timing,
-or actual TX power. Digital confirmation cannot validate antenna impedance
-or output power. DIO2 RF switching is a separate function. See the
+[C153 LoRa observations](references/measure.md#lora) cover normal receive
+and digital lifecycle checks. DIO2 controls a separate RF switch. Measure
+radiated output and antenna performance separately. See the
 [session control reference](resources/stamp-lora-1262.md#session-control-and-confirmation).
 
 Use the cached SX1262 Rev 2.2 as command authority. Record alternate
@@ -445,16 +436,12 @@ The pinned `lora-phy` and `lora-modulation` revision validates and programs
 modulation with the Semtech LDRO table and masked TX bandwidth workaround.
 See the [encoding map](resources/stamp-lora-1262.md#session-control-and-confirmation)
 and [source comparison](references/sources.md#sx1262-ldro-reference).
-The [dependency upgrade](../../../docs/dependencies.md) has host verification
-only. Dated BLE, coexistence and RF measurements describe earlier firmware.
-
 The generic chip wrapper uses awaited SPI devices and cooperative BUSY delays.
 Board pin/rail policy stays in `RadioHooks`; firmware composes NSS and retains
 it for cancellation recovery. TX requires a nonzero hardware timer. The default
 BUSY delay budget is 100 ms with one-ms polls, plus a one-us NSS settling delay;
-scheduler latency is additional. One normal C153 receive session has confirmed
-packet reception on the async path; timing, burst reception, timed-RX cleanup,
-and failure recovery still need measurements. Command/register sources,
+scheduler latency is additional. Measure timing, burst reception, timed-RX
+cleanup, and failure recovery on C153. Command/register sources,
 calibration bands and fractional metric encodings are recorded in
 [stamp-lora-1262.md](resources/stamp-lora-1262.md). C153-Lite radio outputs
 remain undriven.

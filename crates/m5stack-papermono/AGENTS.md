@@ -9,9 +9,8 @@ PaperMono-Lite (`C153-Lite`). No `esp-hal` in this crate. No LUT. SKU split
 (two crates, not a `nfc` / `lora` Cargo feature):
 [crates/AGENTS.md](../AGENTS.md).
 
-Lite (2026-09-01) FT XY / OTP partial+mono facts are **Lite only**. Do not
-copy them onto `C153` (`nyc-canvas-orient`, `nyc-ft6336-area`,
-`nyc-ft6336-points`).
+Confirm touch bounds and OTP canvas orientation on `C153`. Existing
+`C153-Lite` observations apply to that SKU.
 
 Product PinMap names LoRa SPI as SPI1; official factory demo firmware
 ([M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo))

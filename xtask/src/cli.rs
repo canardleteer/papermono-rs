@@ -144,13 +144,11 @@ pub struct MonitorArgs {
     /// Do not print to stdout. Requires `--output`.
     #[arg(long, visible_alias = "output-only", requires = "output")]
     pub quiet: bool,
-    /// Do not use: Lite DTR/RTS core reset left CDC silent
+    /// Do not use for recapture. Core reset can leave CDC silent on C153-Lite.
     ///
-    /// `C153-Lite` 2026-09-01: `UsbJtagSerialReset` then 25 s listen
-    /// produced 0 CDC bytes. USB stayed `303a:1001`; ACM did not
-    /// reappear. Follow-up listen without this flag was also silent
-    /// until a short-press red. Not download. Not `--after
-    /// watchdog-reset`. After `flash-app` still short-press red.
+    /// A C153-Lite can stay enumerated as `303a:1001` with 0 CDC bytes
+    /// after `UsbJtagSerialReset`. Use a short-press red power-button reset
+    /// to recapture or leave download mode after `flash-app`.
     #[arg(long)]
     pub reset: bool,
 }

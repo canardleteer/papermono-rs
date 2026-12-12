@@ -7,10 +7,7 @@ image=embassy-debug`. Host-tested line format:
 [`crates/papermono-log`](../../crates/papermono-log)
 (wire prefix `simple-debug:`).
 
-Use Xtensa Rust 1.100. Check the installed compiler with
-`rustc +esp --version`. The [dependency stack](../../docs/dependencies.md)
-records the ESP releases and BLE crypto pins. Live results in the hardware
-ledger describe earlier firmware.
+Set up the [Xtensa toolchain](../../docs/getting-started.md#the-firmware-xtensa).
 
 On the unit:
 
@@ -53,8 +50,8 @@ and 180° flips). Cards redraw upright for the hold using OTP partial
 refreshes. After ten partials, the next monochrome redraw performs a
 full clearing refresh, including status and orientation updates on the
 same card. The first monochrome redraw after tones also uses a full
-refresh. CDC prints `imu pose=` with raw XYZ. Lite axis map
-(2026-09-04): USB-C down = −X. Without `orient`, the UI stays
+refresh. CDC prints `imu pose=` with raw XYZ. On `C153-Lite`,
+USB-C down is −X. Without `orient`, the UI stays
 USB-C-down portrait.
 
 First-time toolchain and snapshot:
@@ -157,9 +154,7 @@ On the LoRa card, `[ LISTEN RX ]` starts a receive window and changes to
 `[ STOP RX ]`. Tap it to end listening early; Button A or B also stops the
 window. GPIO4's active-low touch edge is latched during the radio operation,
 so a brief tap is not lost between polls. The channel scanner's `[ STOP SCAN ]`
-uses the same edge latch. The 2026-10-02 C153 test captured one successful
-18-byte receive and clean lifecycle readbacks. This stop-edge change is ready
-to flash; its live button behavior is still unverified.
+uses the same edge latch.
 
 The ping has a 300 ms hardware TX limit. If the chip times out or a read
 fails, the card shows a radio error and serial records a warning. Listening

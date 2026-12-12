@@ -23,9 +23,8 @@ pub struct MonitorOptions {
     pub quiet: bool,
     /// After open, pulse USB-Serial/JTAG DTR/RTS (core reset).
     ///
-    /// Lite live (2026-09-01): 0 CDC bytes; USB stayed enumerated;
-    /// ACM gone; follow-up listen silent until short-press red. Not
-    /// a recapture path. Off by default.
+    /// Off by default. A C153-Lite can remain enumerated with CDC silent.
+    /// Use the red power button to recapture.
     pub reset: bool,
 }
 

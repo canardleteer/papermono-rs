@@ -25,11 +25,8 @@ The crate is `#![no_std]` and fully testable on the host compiler.
 
 ## LoRa sessions
 
-`lora` re-exports the generic `sx1262-phy` API, backed by pinned
-[`lora-phy` and `lora-modulation`](https://github.com/lora-rs/lora-rs/tree/8131a7b80178d94b29ef9a5bcf7033d9b43ee034).
-PaperMono pins,
-presets and `RadioHooks` remain in this BSP. `RadioContext` lends system I2C
-and an asynchronous delay
+`lora` re-exports the generic `sx1262-phy` API. PaperMono pins, presets and
+`RadioHooks` remain in this BSP. `RadioContext` lends system I2C and an async delay
 for each startup, TX confirmation or shutdown operation; the wrapper
 holds no system-bus borrow between calls.
 

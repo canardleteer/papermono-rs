@@ -36,16 +36,16 @@ External: [external.md](../resources/external.md). Vendor C++:
 
 | Source | Layer | Use |
 | --- | --- | --- |
-| Live silicon ([measure.md](measure.md), [flashing.md](flashing.md#usb-measured), [display.md](display.md)) | Observed | Both SKUs USB `303a:1001` (run and download), ESP32-S3 v0.2, 16 MB flash, and factory tables matching UserDemo CSV. Lite I2C 2026-09-02: `ack=32,38,4f,68,6e nak=50,6f,75`, `rtc_flag=31`, `imu_id=24`; C153 roster includes `0x50` when enabled. C153 NFC and LoRa functions are confirmed. JEDEC bytes, PSRAM, and C153 `probe-rs` enumeration remain open. Official HTML `epd_*` times are not a row here |
-| [PaperMono docs](https://docs.m5stack.com/en/core/PaperMono) | Official | Living **PinMap**, specs, e-paper notes, SKU compare, heading **M5GFX LUT Refresh Speed**. Re-read when nets look stale. Snapshot 2026-10-01: [PaperMono.2026-10-01.md](../resources/official-html/PaperMono.2026-10-01.md) |
-| [PaperMono-Lite docs](https://docs.m5stack.com/en/core/PaperMono-Lite) | Official | Living **PinMap** (no RFID/LoRa headings). Same **M5GFX LUT Refresh Speed** table. Same page: M5GFX LUTs unstable; prefer OTP-Demo. Snapshot 2026-10-01: [PaperMono-Lite.2026-10-01.md](../resources/official-html/PaperMono-Lite.2026-10-01.md) |
-| Official **M5GFX LUT Refresh Speed** (`epd_quality` / `epd_text` / `epd_fast` / `epd_fastest`) | Official | PaperMono laboratory results under M5GFX modes; reference only; times vary with content. Lite page reprints the same table. Snapshot 2026-10-01: [official-html/SOURCE.md](../resources/official-html/SOURCE.md). [display.md](display.md) |
+| Live silicon ([measure.md](measure.md), [flashing.md](flashing.md#usb-measured), [display.md](display.md)) | Observed | SKU-specific USB, flash, peripheral, and RF observations. Open checks are listed in [not-yet-confirmed.md](../resources/not-yet-confirmed.md) |
+| [PaperMono docs](https://docs.m5stack.com/en/core/PaperMono) | Official | Living **PinMap**, specs, e-paper notes, SKU compare, heading **M5GFX LUT Refresh Speed**. Re-read when nets look stale. Snapshot: [PaperMono.2026-10-01.md](../resources/official-html/PaperMono.2026-10-01.md) |
+| [PaperMono-Lite docs](https://docs.m5stack.com/en/core/PaperMono-Lite) | Official | Living **PinMap** (no RFID/LoRa headings). Same **M5GFX LUT Refresh Speed** table. Same page: M5GFX LUTs unstable; prefer OTP-Demo. Snapshot: [PaperMono-Lite.2026-10-01.md](../resources/official-html/PaperMono-Lite.2026-10-01.md) |
+| Official **M5GFX LUT Refresh Speed** (`epd_quality` / `epd_text` / `epd_fast` / `epd_fastest`) | Official | PaperMono laboratory results under M5GFX modes; reference only; times vary with content. Lite page reprints the same table. Snapshot: [official-html/SOURCE.md](../resources/official-html/SOURCE.md). [display.md](display.md) |
 | Schematic PDFs + gallery PNGs V0.6.2 2026-05-22 ([datasheets.md](../resources/datasheets.md), [catalog.md](catalog.md)) | Official | Dated OSS snapshot from those HTML pages. Walk PDF/PNGs. Nets. HTML may ship a newer set |
-| [M5Stack PaperMono Arduino examples](https://docs.m5stack.com/en/arduino/papermono/program) | Official (intent; checked 2026-10-01) | Board Manager >=3.3.9; examples for display, buttons, touch, IMU, mic, microSD, NFC, LoRa, buzzer, power management, and wakeup. Individual pages and qualified observations: [catalog.md](catalog.md) |
-| [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) | Official (intent; checked 2026-10-01) | `enableLoRaHardware`: rail first, 200 ms before reset, 100 ms low, 200 ms after release. RX sets PYG2 LOW; TX requests 22 dBm but labels the display 16 dBm. These antenna/power conflicts remain unresolved; see below |
+| [M5Stack PaperMono Arduino examples](https://docs.m5stack.com/en/arduino/papermono/program) | Official (intent) | Examples for display, buttons, touch, IMU, mic, microSD, NFC, LoRa, buzzer, power management, and wakeup. Individual pages and qualified observations: [catalog.md](catalog.md) |
+| [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) | Official (intent) | `enableLoRaHardware`: rail first, 200 ms before reset, 100 ms low, 200 ms after release. RX sets PYG2 LOW; TX requests 22 dBm but labels the display 16 dBm. These antenna/power conflicts remain unresolved; see below |
 | [M5PM1 & M5IOE1 Arduino](https://docs.m5stack.com/en/arduino/papermono/m5pm1_m5ioe1) | Official (intent) | L0–L3B are independently switched from L0; current power/wake examples. Does not make their sequences physical measurements |
 | [M5PaperMono-OTP-Demo](https://github.com/m5stack/M5PaperMono-OTP-Demo) | Official (intent) | OTP path; panel PN `DEPG0397BBS770F3HP-XM`. Direct dep M5Unified; M5GFX is transitive. Panel SPI is `EDP_OTP_LUT_demo` |
-| [M5GFX](https://github.com/m5stack/M5GFX) (`Panel_SSD1677_4Gray`) | Official (intent) | Reviewed 0.2.31 release and current development tree. UserDemo / M5Unified panel; four `epd_*` modes. Product page still warns LUTs unstable and recommends OTP |
+| [M5GFX](https://github.com/m5stack/M5GFX) (`Panel_SSD1677_4Gray`) | Official (intent) | M5Unified panel driver with four `epd_*` modes. The product page recommends OTP |
 | [M5Unified](https://github.com/m5stack/M5Unified) (`develop`) | Official (intent) | C++ board HAL. PlatformIO `#develop`. `board_M5PaperMono` PMIC / SDMMC / charge / RTC INT. Not a Rust crate. Does not close NYC. Radio tracking is [nyc-wifi-ble](../resources/not-yet-confirmed.md#nyc-wifi-ble) |
 | [M5Unified LED](https://github.com/m5stack/M5Unified/blob/8530f5377d782e4a25a6c482de2e71c3f75ca8eb/src/utility/led/LED_PaperMono_Class.hpp) | Official (intent) | `LED_PaperMono_Class`: red on PM1 `0x13`/`0x06`, green on IOE1 PYG8 PWM ch2, blue on PYG9 PWM ch3 (5 kHz, 8-bit) |
 | [M5Unified Power](https://github.com/m5stack/M5Unified/blob/8530f5377d782e4a25a6c482de2e71c3f75ca8eb/src/utility/Power_Class.cpp#L72-L96) | Official (intent) | IP2315 gate on IOE1 PYG11: 2 ms wait then 64-loop ready check before charge read |
@@ -81,11 +81,11 @@ linked measurements. Name
 | Size / weight | HTML: 62.0 × 101.0 × 8.0 mm; 74.7 g / Lite 72.4 g | Older product PDF: 61 mm / “work in progress” |
 | USB debug | Both SKUs run **and** download: `303a:1001` Espressif USB JTAG/serial debug unit ([flashing.md](flashing.md#usb-measured)). Vendor Arduino: CDC flags | Generic DevKit or CH343 assumptions do not apply |
 | Flash | Official 16 MB. Both SKUs **measured** 16 MB (`0x1000000`) and UserDemo-matching table at `0x8000`. PIO `default_16MB.csv` is a different table | 32 MB assumptions do not apply. JEDEC bytes and PSRAM remain [nyc-flash-id](../resources/not-yet-confirmed.md#nyc-flash-id) |
-| Power / wake | M5PM1 button. Arduino: IMU/RTC wake via PM1 G4/G0 then `shutdown()`. UserDemo adds ESP `ext0` GPIO4 touch deep sleep. Lite 2026-09-02: short ~0.25 s reset, hold ~2 s download, double-press off. USB-in `SYS_CMD` bounced; unplug lamp-off then 2–3 s `sleep abort` same boot ([power-and-sleep.md](power-and-sleep.md)). Lite 2026-09-03: interactive light sleep via Button A 2 s hold, red LED off via PM1 `PWR_CFG` bit 4, Button A/B 1 s hold wake qualification | Foreign GPIO45/46 latch code (those pins are PDM here). Sleep current and GPIO0 strap still need a meter |
-| Battery / telemetry | M5PM1 ADC `VBAT_L`/`VBAT_H` and `VIN_L`/`VIN_H`. 1S LiPo linear mapping 3300..4150 mV to 0..100% SoC. Lite 2026-09-03: live battery gauge and power status on Legend card, 60 s auto-refresh, IP2315 isolated ([measure.md](measure.md)) | IP2315 charge transaction requires PYG11 gate; low VBAT can hang bus. Live drain rate not yet profiled |
+| Power / wake | M5PM1 controls power. Arduino examples use G4/G0 for IMU/RTC wake. The factory demo also configures GPIO4 `ext0` for ESP touch deep sleep. [Observed power behavior](power-and-sleep.md) | Foreign GPIO45/46 latch code (those pins are PDM here). Sleep current and GPIO0 strap still need a meter |
+| Battery / telemetry | M5PM1 ADC `VBAT_L`/`VBAT_H` and `VIN_L`/`VIN_H`. 1S LiPo linear mapping 3300..4150 mV to 0..100% SoC. Legend uses M5PM1 telemetry with IP2315 isolated | IP2315 charge transaction requires PYG11 gate; low VBAT can hang bus. Live drain rate not yet profiled |
 | LoRa SPI host | Pin table / schematic name those GPIOs SPI1 | UserDemo `hal_lora.cpp` uses ESP-IDF `SPI3_HOST` (SPI0/1 are flash). 868.0 MHz RadioLib begin vs product 868–923 MHz |
 | LoRa module vs die | Stamp LoRa-1262: 868–923 MHz, `LoRa_EN` / `SX_NRST` / `SX_ANT_SW`, FPC on C153 | SX1262 sheet: 150–960 MHz ISM. Both switch lines are required on C153: DIO2 controls SX1262 internal RF switch; M5IOE1 `PYG2` (`SX_ANT_SW`) gates the built-in FPC antenna and must be driven HIGH. [stamp-lora-1262.md](../resources/stamp-lora-1262.md) |
-| C153 LoRa RX antenna control | Current [M5Stack LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) drives PYG2 LOW in RX startup and `resumeReceive` | Older factory HAL and historical C153 reception used HIGH. Runtime retains HIGH throughout the session; module revision and RF-path comparison remain open. [Antenna conflict](#papermono-lora-antenna-and-power-conflicts) |
+| C153 LoRa RX antenna control | Current [M5Stack LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) drives PYG2 LOW in RX startup and `resumeReceive` | The factory HAL and observed C153 reception use HIGH. Runtime retains HIGH throughout the session; module revision and RF-path comparison remain open. [Antenna conflict](#papermono-lora-antenna-and-power-conflicts) |
 | LoRa tutorial TX power | Current tutorial sets `kTxPowerDbm` to 22 and passes it to `radio.begin` | Its TX screen says 16 dBm. Neither value is measured RF output; the repository's PA/OCP settings remain unchanged. [Power conflict](#papermono-lora-antenna-and-power-conflicts) |
 | Bring-up | Arduino: M5PM1 then M5IOE1 then peripherals | UserDemo: 500 ms, `M5.begin`, then PM1/IOE1, then NFC identity probe for SKU |
 | Lite NFC/LoRa | HTML **PinMap** and SKU compare: modules absent | Lite schematic V0.6.2 gallery page 05 / PDF still draws Stamp LoRa-1262 and RFID/`PYB_NFC_EN`. Do not flatten |
@@ -101,7 +101,7 @@ Firmware will not close those rows.
 The C153 [SAR exhibit 9552983](https://fccid.io/2AN3WM5PAPERMONO/RF-Exposure-Info/SAR-Test-Report-9552983)
 has a 16.5 dBm 802.11g/n target in the
 [published transcription](https://raw.githubusercontent.com/developing-today/hardware-doc/main/devices/m5stack/papermono/certification.md).
-The exhibit PDF returned HTTP 403 during review. The `MCU_Core` sections
+The `MCU_Core` sections
 of schematic catalog entries `papermono-schematic` and
 `papermono-lite-schematic` (V0.6.2) show matching ESP32-S3 `LNA_IN` RF
 circuits to `ANT1` (`ANT_PIFA`). That schematic comparison is the basis
@@ -148,14 +148,10 @@ agree on the LDRO setting.
 
 ## SX1262 document and module variants
 
-The [Semtech SX1262 resource listing](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262)
-dates its datasheet entry 2025-04-07. That listing date alone does not
-establish a new revision; direct access was unavailable during review.
-The [second M5Stack copy](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1198/DS_SX1261_2_V2-2.pdf)
-identifies the same Rev 2.2, Dec 2024 and Table 13-21 values as our cache.
-Keep the cached revision as the command reference. Its revision history
-records the Rev 1.2 SetTxParams correction and the Rev 2.2 PA description
-change; older driver citations need that revision context.
+Use catalog `sx1262` Rev 2.2 for commands and PA settings. The
+[M5Stack mirror](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1198/DS_SX1261_2_V2-2.pdf)
+identifies that revision and includes Table 13-21. Rev 1.2 corrects the
+`SetTxParams` command, and Rev 2.2 revises the PA description.
 
 Official [Stamp LoRa-1262 documentation](https://docs.m5stack.com/en/stamp/Stamp_LoRa-1262)
 distinguishes S014 RF-pad routing from S014-I/S014-IF IPEX-4 routing.
@@ -169,34 +165,24 @@ its wiring references.
 ## PaperMono LoRa startup timing
 
 The current [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora)
-`enableLoRaHardware` (reviewed 2026-10-01) enables the rail and waits
+`enableLoRaHardware` enables the rail and waits
 200 ms before asserting reset, holds it low for 100 ms, then waits
 200 ms after release. The C153 lifecycle follows these reset timings.
 Host mocks check rail-first operation order and all three waits; BUSY
 readiness and digital readback do not prove settling across supply conditions.
 
 The older [M5PaperMono-UserDemo LoRa HAL](https://github.com/m5stack/M5PaperMono-UserDemo/blob/c1099107271d31a0678d661a896e2b04dbb331ea/main/hal/hal_lora.cpp)
-(reviewed V1.2, 2026-08-10) enables the rail before antenna-high/reset-low,
-holds reset for 100 ms and waits 20 ms after release. That dated sequence
-is comparison evidence. Physical confirmation of the new lifecycle remains
-open under
-[nyc-lora-session-confirmation](../resources/not-yet-confirmed.md#nyc-lora-session-confirmation).
+enables the rail before antenna-high and reset-low, holds reset for
+100 ms, and waits 20 ms after release. Measure the repository sequence
+under [nyc-lora-async-timing](../resources/not-yet-confirmed.md#nyc-lora-async-timing).
 
 ## PaperMono LoRa antenna and power conflicts
 
-The current [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora),
-reviewed 2026-10-01, sets `kAntennaSwitchPin` (M5IOE1 PYG2) LOW
-in the receiver's `enableLoRaHardware` and before `radio.startReceive`
-in `resumeReceive`. The older [M5PaperMono-UserDemo LoRa HAL](https://github.com/m5stack/M5PaperMono-UserDemo/blob/c1099107271d31a0678d661a896e2b04dbb331ea/main/hal/hal_lora.cpp)
-(V1.2, 2026-08-10) sets antenna control HIGH during startup.
-Historical [C153 reception](measure.md) used HIGH too. These are
-different layers of evidence; successful reception alone does not
-characterize the switch, fitted module revision or RF impedance.
-One controlled packet was received on C153 with the runtime HIGH policy on
-2026-10-02. This confirms that path on that unit; it does not test the LOW
-example, establish module-wide behavior or characterize antenna impedance.
-The RX polarity conflict remains unresolved. Keep the repository session
-policy HIGH across RX, TX, standby and channel changes until shutdown.
+The [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) sets M5IOE1 `PYG2` LOW
+when starting or resuming RX. The [factory demo LoRa HAL](https://github.com/m5stack/M5PaperMono-UserDemo/blob/c1099107271d31a0678d661a896e2b04dbb331ea/main/hal/hal_lora.cpp)
+sets it HIGH at startup. [Observed C153 reception](measure.md#lora) used HIGH.
+That observation leaves the LOW example, module variants, and antenna
+impedance unresolved. Keep `PYG2` HIGH throughout the active session.
 
 The tutorial's transmitter requests `kTxPowerDbm = 22` through
 `radio.begin`, while `drawScreen` labels it 16 dBm. This is an
@@ -205,7 +191,4 @@ calibration or a basis for changing our diagnostic PA/OCP settings.
 The retained profile still needs C153 RF-output characterization;
 see [PA profile comparison](#sx1262-pa-profile-comparison).
 
-Normal C153 RX control and one-way reception are recorded in
-[measure.md](measure.md). Remaining board work is tracked under
-[NYC rows](../resources/not-yet-confirmed.md#nyc-lora-session-recovery). The
-source comparison itself was reviewed on 2026-10-01, before that live test.
+See [open LoRa measurements](../resources/not-yet-confirmed.md#nyc-lora-session-recovery).

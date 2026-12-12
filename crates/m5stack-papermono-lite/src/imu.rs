@@ -221,13 +221,9 @@ where
 ///
 /// Returns `None` when no axis passes [`DOMINANT_AXIS_THRESHOLD_LSB`].
 ///
-/// **Lite (`C153-Lite`, 2026-09-04) axis map** (glass toward operator):
-/// USB-C down was dominant on **X** (not Y), so X↔Y vs sticky-rs LSM6.
-/// Confirmed: USB-C down painted a landscape page before this swap;
-/// USB-C left painted a portrait page. Signs: −X → USB-C down
-/// ([`Orientation::Portrait0`]), +X → USB-C up. Landscape Y signs
-/// were inverted once (2026-09-04): +Y → USB-C right
-/// ([`Orientation::Landscape0`]), −Y → USB-C left
+/// With C153-Lite glass facing the operator, −X maps to USB-C down
+/// ([`Orientation::Portrait0`]) and +X to USB-C up. +Y maps to USB-C right
+/// ([`Orientation::Landscape0`]) and −Y to USB-C left
 /// ([`Orientation::Landscape180`]).
 #[must_use]
 pub fn classify(x: i16, y: i16, z: i16) -> Option<Orientation> {
@@ -288,7 +284,7 @@ mod tests {
 
     #[test]
     fn each_axis_maps_to_the_enclosure_pose() {
-        // Lite BMI270: X = USB short-edge axis, Y = long-edge (2026-09-04).
+        // C153-Lite BMI270: X = USB short-edge axis, Y = long-edge.
         assert_eq!(classify(-ONE_G, 0, 0), Some(Orientation::Portrait0));
         assert_eq!(classify(ONE_G, 0, 0), Some(Orientation::Portrait180));
         assert_eq!(classify(0, ONE_G, 0), Some(Orientation::Landscape0));

@@ -54,9 +54,9 @@ All host-side device interaction runs exclusively through `cargo xtask`.
 
 ## The workspace (host, no special toolchain)
 
-Use Rust 1.95 or newer for host tools. Board/chip crates keep a Rust 1.88
-minimum. The selected releases and crypto revision pins are recorded in
-[dependencies.md](dependencies.md).
+Use the Rust compiler declared by the host packages. The
+[validation guide](dependencies.md#reproduce-host-verification) points to
+the manifests and the CI toolchains.
 
 ```shell
 cargo test --locked
@@ -76,14 +76,14 @@ Actions commands. [Reproduce host verification](dependencies.md#reproduce-host-v
 `firmware/simple-debug` and `firmware/embassy-debug` target
 `xtensa-esp32s3-none-elf`, requiring the Espressif toolchain fork. While
 `simple-debug` employs blocking `esp-hal` primitives, `embassy-debug` runs the
-async Embassy runtime. Both examples use Xtensa Rust 1.100. After
-installation, check for Espressif release `1.100.0.0` in
-`rustc +esp --version`. Run the build commands from the repository root.
+async Embassy runtime. Set `ESPUP_TOOLCHAIN_VERSION` to the value in the
+[CI workflow](../.github/workflows/ci.yml), then install the tools from the
+repository root. `rustc +esp --version` prints the installed release.
 
 ```shell
 cargo install espup --locked
-cargo install espflash --version 4.7.0 --locked
-espup install --targets esp32s3 --toolchain-version 1.100.0.0
+cargo install espflash --locked
+espup install --targets esp32s3 --toolchain-version "$ESPUP_TOOLCHAIN_VERSION"
 . "$HOME/export-esp.sh"
 rustc +esp --version
 ```
@@ -212,54 +212,20 @@ Verify workspace dependencies against the locked configuration:
 cargo metadata --locked --format-version 1 --no-deps
 ```
 
-## Cross-model flashing (Full vs Lite)
+## Cross-model flashing
 
 PaperMono (`C153`) and PaperMono-Lite (`C153-Lite`) share common electronics:
 ESP32-S3R8 SoC, 16 MB flash, SSD1677 OTP e-paper panel, FT6336G touch controller,
 M5PM1 PMIC, M5IOE1 expander, BMI270 IMU, RX8130CE RTC, buttons, buzzer, and
 frontlight PWM boost.
 
-- **Flashing Lite firmware to Full (`C153`) hardware**: Safe. All shared peripherals
-  function normally. Full-model peripherals (NFC and LoRa) remain safely unpowered
-  because their power gates (M5IOE1 `PYG4` and M5PM1 `G2`) default to unasserted.
-- **Flashing Full firmware to Lite (`C153-Lite`) hardware**: Safe. Unpopulated
-  pins are toggled without electrical load; I2C `0x50` and SPI3 safely NAK, and
-  firmware gracefully falls back.
-- **Why host-side refusal is not feasible in download mode**: Both models share
-  the identical ESP32-S3 USB VID:PID (`303a:1001`), identical product strings, and
-  ROM download mode does not expose board-level SKU metadata. Board model
-  differentiation is performed at runtime in firmware by probing the I2C peripheral
-  roster.
-
-## Status
-
-Board support crates are validated with host unit tests. Target measurements on
-physical hardware continue to be cataloged as hardware samples become
-available. PaperMono-Lite (`C153-Lite`) hardware has established the baseline
-for the display, touch controller, frontlight, buzzer, IMU, battery, and
-wireless cards.
-
-Discovery preparation for PaperMono (`C153`) is active on the
-`feat/papermono-discovery` branch. Safe host-tested driver primitives for
-ST25R3916 NFC and Stamp LoRa-1262 (SX1262) are implemented. The factory backup
-of the physical `C153` hardware confirmed identical 16 MB
-flash size, stock partition table geometry, and factory demo version
-(`c78f6c5-dirty`) matching the PaperMono-Lite baseline.
-
-`firmware/simple-debug` compiles for `xtensa-esp32s3-none-elf`, streaming
-identification and button telemetry across USB-Serial/JTAG on PaperMono devices.
-
-`firmware/embassy-debug` targets the async Embassy runtime as a distinct
-workspace member package. The standard unified image includes touch digitizer,
-e-paper display, wireless scanning, sleep, and auto-detection of PaperMono
-(`C153`) vs PaperMono-Lite (`C153-Lite`), dynamically tailoring the card
-carousel to the hardware. Compiling with `--no-default-features --features lite`
-prunes radio drivers at compile time for a minimal binary. Microphone
-sampling remains an opt-in feature (`--features mic`).
-
-Host commands in `cargo xtask` have been verified against both PaperMono-Lite
-and PaperMono hardware for identification, backup extraction, and serial
-monitoring.
+- The Lite-only image uses the shared peripherals and leaves NFC and LoRa
+  unpowered on `C153`.
+- The unified Embassy image detects `C153` through the ST25R3916 identity
+  probe. On `C153-Lite` it skips the NFC and LoRa cards and leaves their
+  GPIOs undriven.
+- Both SKUs use USB VID:PID `303a:1001` in ROM download mode. Use the product
+  label to identify the SKU.
 
 ## Layout
 
@@ -307,7 +273,5 @@ peripheral registers are referenced in [DATASHEETS.md](DATASHEETS.md).
    transmission can resume. Control readback does not establish RF-path
    performance.
 
-A normal async receive session on PaperMono (`C153`) was live-tested on
-2026-10-02: one controlled 18-byte packet arrived at 917.625 MHz, and startup
-and shutdown readbacks passed. The recorded sample is in the
-[hardware measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md).
+See [C153 LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora)
+for the scope of the hardware checks.

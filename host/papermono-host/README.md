@@ -4,9 +4,8 @@ Programmatic host API for M5Stack PaperMono and PaperMono-Lite USB
 detect, factory backup / confirm / restore, and CDC monitor
 (modem lines off; `--reset` does not recapture on Lite).
 
-Requires Rust 1.95 or newer (`espflash` 4.7). Snapshot hash strings and
-USB session lock contention/inheritance remain compatible with earlier
-versions.
+The [package manifest](Cargo.toml) declares the minimum Rust version.
+Snapshot identities and USB session lock names use lowercase SHA-256 hex.
 
 `cargo xtask` is the clap front-end. Callers pass a `Layout`
 (developer-data / backups root), not a hardcoded repo path.
