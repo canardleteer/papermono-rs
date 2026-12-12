@@ -88,7 +88,8 @@ linked measurements. Name
 | C153 LoRa RX antenna control | Current [M5Stack LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora) drives PYG2 LOW in RX startup and `resumeReceive` | The factory HAL and observed C153 reception use HIGH. Runtime retains HIGH throughout the session; module revision and RF-path comparison remain open. [Antenna conflict](#papermono-lora-antenna-and-power-conflicts) |
 | LoRa tutorial TX power | Current tutorial sets `kTxPowerDbm` to 22 and passes it to `radio.begin` | Its TX screen says 16 dBm. Neither value is measured RF output; the repository's PA/OCP settings remain unchanged. [Power conflict](#papermono-lora-antenna-and-power-conflicts) |
 | Bring-up | Arduino: M5PM1 then M5IOE1 then peripherals | UserDemo: 500 ms, `M5.begin`, then PM1/IOE1, then NFC identity probe for SKU |
-| Lite NFC/LoRa | HTML **PinMap** and SKU compare: modules absent | Lite schematic V0.6.2 gallery page 05 / PDF still draws Stamp LoRa-1262 and RFID/`PYB_NFC_EN`. Do not flatten |
+| C153-Lite NFC/LoRa | The product comparison and **PinMap** omit both modules | The V0.6.2 [HMI sheet](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1268/PaperMono-Lite_PRJ_V0.6.2_20260522_page_05.png) marks both blocks `NC`. The PDF and live carousel have four sheets, and OSS has five numbered PNGs. Actual pad routing remains open. [Catalog](catalog.md#schematics) |
+| SSD1677 deep sleep | Catalog `ssd1677` Rev 1.0, Table 7-1 “Deep Sleep mode” specifies `A[1:0] = 11` and BUSY held high until HWRESET | The [M5Stack OTP example](https://github.com/m5stack/M5PaperMono-OTP-Demo/blob/c7c02554f89fd06f80d988b805b2a59050c78a46/components/EDP_OTP_LUT_demo/src/EDP_OTP_LUT_demo.cpp) uses Deep Sleep Mode 1 (`0x01`) and hardware reset on wake. The Rust image follows the example. [BUSY checks](../resources/not-yet-confirmed.md#nyc-otp-busy) |
 
 ## Gaps
 

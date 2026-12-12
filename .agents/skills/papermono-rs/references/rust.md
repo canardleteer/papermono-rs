@@ -49,8 +49,10 @@ Do not open a port unless a human asked.
 ### One-time install
 
 Follow [Xtensa setup](../../../../docs/getting-started.md#the-firmware-xtensa).
-`build-fw` runs host-only
-`save-image --flash-size 16mb`. The host user needs `dialout`.
+`build-fw` packages with host-only `save-image --flash-size 16mb`.
+It validates the application format and checks the 15 MiB factory
+partition. Cargo metadata resolves the target directory for the ELF and
+application image. Live users need `dialout`.
 `monitor` also needs the
 [usbfs udev rule](xtask.md#usbfs-udev-for-monitor).
 
@@ -80,7 +82,7 @@ offsets or 32 MB geometry.
 | `m5pm1` | `m5pm1` | Registers + PWM0. Board nets stay in the BSP |
 | `m5ioe1` | `m5ioe1` | GPIO banks + IP2315 gate typestate |
 | `ft6336g` | BSP `touch` | Public PDF has no map. M5GFX decode only |
-| `bmi270` | BSP `imu` | `CHIP_ID` only so far |
+| `bmi270` | BSP `imu` | `CHIP_ID`, 8 KiB config upload, acceleration sampling, and orientation |
 | `ip2315` | BSP / firmware | Park via `m5ioe1` except a gated sit |
 
 ## Crates vs parts
@@ -135,8 +137,9 @@ A release / B press edges with 3-sample IMU hysteresis
 
 ## SX1262 wrapper and diagnostics
 
-`sx1262-phy` is a host-testable `no_std` wrapper around pinned `lora-phy`
-and `lora-modulation`. Default and LoRaWAN features are disabled. Registry
+`sx1262-phy` is a host-testable `no_std` wrapper around `lora-phy`
+and `lora-modulation`. See its [Cargo manifest](../../../../crates/sx1262-phy/Cargo.toml)
+for the shared pin. Default and LoRaWAN features are disabled. Registry
 publication requires a separate package review. Upstream validates and
 programs modulation with the Semtech LDRO
 table and masked bandwidth workaround. Catalog `sx1262` Rev 2.2 §13.4.5.2

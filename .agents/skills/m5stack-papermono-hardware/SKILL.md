@@ -45,7 +45,7 @@ each observation. Remaining questions live in
    symlink this page as `docs/SAFETY.md`.
 3. **Observed silicon** —
    [references/measure.md](references/measure.md). Chip, flash,
-   USB, flash, factory-image, and peripheral results on both
+   USB, factory-image, and peripheral results on both
    SKUs. Name the SKU. A result on one variant does not confirm
    the other.
 4. **Enclosure** —
@@ -183,7 +183,7 @@ before treating manufacturer bytes as confirmed.
 | Display | 3.97" 480×800, 4-gray, SSD1677 SPI; official HTML `epd_*` reference in [display.md](references/display.md) | Same |
 | Touch | FT6336G `0x38`; active area 5–475 / 5–795 | Same |
 | Frontlight | M5PM1 G3 PWM0 → AW9967 (`EINK_BL`) | Same |
-| USB debug | Native pads; Arduino CDC flags (intent) | Run **and** download: `303a:1001` Espressif USB JTAG/serial debug unit |
+| USB debug | Run and download use native Espressif USB-Serial/JTAG `303a:1001` | Same |
 | Battery | 1150 mAh 1S, IP2315 charger `0x75` | Same |
 | PMIC | M5PM1 `0x6E` | Same |
 | Expander | M5IOE1 **board `0x4F`** (UM `0x6F`–`0x76`; lib fallback `0x6F`) | Same |
@@ -197,12 +197,10 @@ before treating manufacturer bytes as confirmed.
 | Size | 62.0 × 101.0 × 8.0 mm | Same |
 
 Xtensa target when using Rust: `xtensa-esp32s3-none-elf`
-(`no_std`) or the ESP-IDF Rust target (`std`). USB-C is native
-Espressif USB, not a CH343. **Lite run and download:**
-`303a:1001` “USB JTAG/serial debug unit”
-([flashing.md](references/flashing.md#usb-measured)). Lite
-flash size is 16 MB
-([measure.md](references/measure.md)). `C153`:
+(`no_std`) or the ESP-IDF Rust target (`std`). USB and stock
+flash observations identify each measured SKU in
+[measure.md](references/measure.md#usb-and-silicon). Further
+USB interface checks are tracked in
 [nyc-usb-vid](resources/not-yet-confirmed.md#nyc-usb-vid).
 
 ## Hard rules (all stacks)
@@ -223,8 +221,10 @@ flash size is 16 MB
    fast refreshes and warns against uninterrupted partials.
    The shared `display::mono_full_due` policy requires the next
    monochrome update to use `MonoFull` after ten partials,
-   including same-card redraws. Physical ghosting confirmation
-   remains open; see [display.md](references/display.md).
+   including same-card redraws. Require a BUSY pulse for each
+   Master Activation and wait for idle before resetting after
+   an uncertain refresh. See the [display contract](references/display.md)
+   and [per-SKU acceptance checks](resources/not-yet-confirmed.md#nyc-otp-busy).
 4. **Park IP2315 off the system I2C bus** except for the charge
    transaction. M5IOE1 `PYG11_PWM3` gates `0x75`. Sheet: I2C
    high is VBAT; pins 8/9 mux LED vs I2C; at VIN both must
@@ -432,7 +432,8 @@ module controls must not replace PaperMono's own wiring references.
 
 ## Async SX1262 commands
 
-The pinned `lora-phy` and `lora-modulation` revision validates and programs
+The shared Git pin in the [SX1262 driver manifest](../../../crates/sx1262-phy/Cargo.toml)
+selects the upstream code that validates and programs
 modulation with the Semtech LDRO table and masked TX bandwidth workaround.
 See the [encoding map](resources/stamp-lora-1262.md#session-control-and-confirmation)
 and [source comparison](references/sources.md#sx1262-ldro-reference).

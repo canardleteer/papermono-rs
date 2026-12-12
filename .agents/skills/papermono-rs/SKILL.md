@@ -5,7 +5,7 @@ description: >-
   detect-connected, monitor, backup / confirm / restore, flash-app,
   build-fw, the USB session lock, clap / espflash host CLI rules, board
   crates (`m5stack-papermono-lite`, `m5stack-papermono`), or this
-  repository's Rust path on the M5Stack PaperMono or PaperMono-Lite.
+   repository's Rust path on the M5Stack PaperMono or PaperMono-Lite.
   Board pins, rails, and datasheets live in the sibling
   m5stack-papermono-hardware skill — read that first for wiring.
 ---
@@ -19,7 +19,9 @@ Read that skill first for pins and rails. Do not mix a stack’s APIs
 into the pin map.
 
 See [dependencies and validation](../../../docs/dependencies.md) for the
-software ecosystem by feature and host-only checks.
+software ecosystem by feature and host-only checks. The
+[CI and maintainer review](references/xtask.md#github-actions)
+section records when release packaging runs and what settings to review.
 
 This repository is **host-verified by default**. Landing xtask source
 is not permission to open a port. Do not open USB-Serial/JTAG unless
@@ -116,13 +118,15 @@ Catalog and encode:
 | `crates/ssd1677-otp/` | Panel OTP sequences. No MCU LUT |
 | `crates/m5pm1/` | PMIC registers + PWM0 |
 | `crates/m5ioe1/` | Expander banks + IP2315 gate typestate |
-| `crates/m5stack-papermono-lite/` | Board crate. `C153-Lite` + shared pin map |
+| `crates/st25r3916/` | ST25R3916 NFC controller driver |
+| `crates/sx1262-phy/` | Async SX1262 chip operations and lifecycle |
+| `crates/m5stack-papermono-lite/` | Shared pin map, OTP refresh policy, and runtime SKU type |
 | `crates/m5stack-papermono/` | Board crate. `C153`; re-exports Lite; NFC + LoRa |
 | `host/papermono-host/` | Host library. Live methods take the USB lock |
 | `host/papermono-host/udev/` | usbfs udev rule for `monitor` |
 | `xtask/` | Clap front-end (`cargo xtask`, `publish = false`) |
 | `developer-data/` | Gitignored. Sealed snapshots under `backups/`; confirm JSON under `confirm-records/` |
-| `firmware/simple-debug/` | Workspace member, not a default-member. Blocking `esp-hal` Lite heartbeat |
+| `firmware/simple-debug/` | Xtensa workspace member. Blocking `esp-hal` USB-Serial/JTAG heartbeat |
 | `firmware/embassy-debug/` | Workspace member, not a default-member. Embassy cards + lamp |
 
 Crate verdicts before adoption:
@@ -144,8 +148,9 @@ Do not `idf.py flash` it from this repo.
 ## SX1262 sessions
 
 The generic `sx1262-phy` pins both `lora-phy` and `lora-modulation` at the
-revision documented in the dependency guide. Default and LoRaWAN features
-are disabled. Registry publication requires a separate package review.
+same revision in its [Cargo manifest](../../../crates/sx1262-phy/Cargo.toml).
+Default and LoRaWAN features are disabled. Registry publication requires a
+separate package review.
 Upstream validates and programs modulation with the Semtech LDRO table
 and masked TX bandwidth workaround. Preserve catalog `sx1262` Rev 2.2
 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2 “Workaround” citations.
