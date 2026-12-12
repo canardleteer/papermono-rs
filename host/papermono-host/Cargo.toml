@@ -18,17 +18,17 @@ espflash = { version = "4.7.0", default-features = false, features = [
   "serialport",
 ] }
 # Advisory flock for live USB commands (no unsafe in this crate).
-fs4 = "1.1.0"
+fs4 = "1.1.1"
 log = "0.4.35"
 # USB CDC listen without opening the ACM TTY (cdc-acm can assert DTR).
 nusb = "0.2.9"
 # Ctrl-C must run Drop so we reattach cdc-acm (not a process-kill).
-ctrlc = "3.5.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+ctrlc = "3.5.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # Enumeration needs libudev; we only open ESPFLASH_PORT. Same as espflash.
 serialport = { version = "4.10.1", default-features = false }
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 papermono-log = { path = "../../crates/papermono-log" }
 tempfile = "3.27.0"
 

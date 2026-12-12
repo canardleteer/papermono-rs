@@ -25,6 +25,11 @@ Rust 1.88; host tools and simple firmware require 1.95, Embassy firmware
 TrouBLE and Embassy crypto use full commit pins. Dated live results below
 precede the 2026-11-01 host-only upgrade.
 
+Host releases and NFC decoding dependencies are listed in the dependency
+guide. Snapshot tests check the SHA-256 and lock contracts. The asset
+encoder's test compares the packed Ferris bitmaps and SVG checksum with
+the committed assets.
+
 This repository is **host-verified by default**. Landing xtask source
 is not permission to open a port. Do not open USB-Serial/JTAG unless
 the human **explicitly asked to run** a live command on a device in

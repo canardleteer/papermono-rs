@@ -1,8 +1,8 @@
 # Dependency stack
 
-The direct-dependency inventory was checked once against crates.io on
-2026-11-01, then frozen for this migration. `Cargo.lock` records the resolved
-transitive versions. Use `--locked` when reproducing verification.
+`Cargo.lock` records the resolved dependency versions. Use `--locked` when
+reproducing verification. The releases in this guide were checked on
+2026-12-11.
 
 ## Compilers
 
@@ -28,8 +28,10 @@ compiler cannot build that target. Setup is in
 | BLE host and macros | TrouBLE commit [`866ee711c14f9d4011ca7079c5c4af0f64a1f1bb`](https://github.com/embassy-rs/trouble/tree/866ee711c14f9d4011ca7079c5c4af0f64a1f1bb), with `bt-hci` 0.11 |
 | Crypto API and software backend | Embassy commit [`bd35bd7a7d19147c8bcae9c2eda99b25e597294c`](https://github.com/embassy-rs/embassy/tree/bd35bd7a7d19147c8bcae9c2eda99b25e597294c), stable `rand_chacha` 0.10.0 with default features disabled |
 | LoRa | Published `lora-phy` 3.0.1 and `lora-modulation` 0.1.5; default/LoRaWAN features disabled |
-| Host library | `espflash` 4.7.0, `fs4` 1.1.0, `sha2` 0.11.1 |
-| Asset tools | `image` 0.25.10, `resvg` 0.49.0 |
+| Host library | `espflash` 4.7.0, `fs4` 1.1.1, `ctrlc` 3.5.4, `serde` 1.0.230, `serde_json` 1.0.157, `sha2` 0.11.3 |
+| Host CLI | `clap` 4.6.10, `env_logger` 0.11.13 |
+| Asset tools | `image` 0.25.10, [`resvg` 0.51.0](https://github.com/linebender/resvg/releases/tag/v0.51.0) |
+| NFC decoding | `ctap-types` 0.6.0, `cbor-smol` 0.5.2, `heapless` 0.9.4 |
 
 Manifests use full commit hashes for the two approved source pins. The
 lockfile also preserves Embassy crypto's upstream `unitrait` pin at
@@ -59,11 +61,13 @@ Transport faults and cancellation still invalidate readiness and require
 shutdown/startup recovery. Board sequencing and TX guards are unchanged.
 See [CRATES.md](CRATES.md#sx1262-upstream-comparison).
 
-Host hashing keeps the same 64-character lowercase SHA-256 strings, so
-snapshot identities, manifests, lock names and asset checksums remain
-compatible. `fs4` uses its new typed nonblocking lock result; contention
-still refuses immediately, inherited sessions require the matching ancestor
-holder, and dropping the owning session releases the lock.
+Host hashing keeps the same 64-character lowercase SHA-256 strings for
+snapshot identities, manifests, lock names and asset checksums. `fs4` returns
+a typed result for the nonblocking lock attempt. Contention refuses
+immediately, inherited sessions require the matching ancestor holder, and
+dropping the owning session releases the lock. The SVG parser uses the
+default `usvg` resolvers, and the asset test compares the encoded bitmaps
+and checksum byte for byte with the checked-in files.
 
 ## Reproduce host verification
 
