@@ -823,6 +823,15 @@ pub async fn transmit_ping(_i2c: &mut crate::ioe::SysI2c) -> Option<papermono_lo
     None
 }
 
+/// Failure to complete a PaperMono SX1262 receive window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListenError {
+    /// The C153 radio has not initialized, or the unit is C153-Lite.
+    Unavailable,
+    /// Startup, chip I/O or shutdown failed. The operation records CDC diagnostics.
+    SessionFailed,
+}
+
 /// Listens for incoming LoRa packets on the sniffer frequency for up to 60 seconds,
 /// or until a stop request from a button press or a latched falling edge on the
 /// active-low FT6336G interrupt (`GPIO4`). Records measured ambient noise when
@@ -842,14 +851,14 @@ pub async fn transmit_ping(_i2c: &mut crate::ioe::SysI2c) -> Option<papermono_lo
 ///    "GetPacketStatus"), reads payload bytes (Section 13.2.4 "ReadBuffer"), and immediately
 ///    returns to standby and powers down.
 #[cfg(feature = "c153")]
-pub(crate) async fn listen_rx(
+pub async fn listen_rx(
     i2c: &mut ioe::SysI2c,
     btn_a: &esp_hal::gpio::Input<'static>,
     btn_b: &esp_hal::gpio::Input<'static>,
     tp: &mut esp_hal::gpio::Input<'static>,
-) -> Result<Option<papermono_log::LoraRxSample>, ()> {
+) -> Result<Option<papermono_log::LoraRxSample>, ListenError> {
     let mut lock = LORA_HW.lock().await;
-    let hw = lock.as_mut().ok_or(())?;
+    let hw = lock.as_mut().ok_or(ListenError::Unavailable)?;
 
     // Alternate sniffer frequency on consecutive taps:
     let slot = LORA_SNIFFER_SLOT.fetch_xor(1, Ordering::Relaxed);
@@ -863,7 +872,7 @@ pub(crate) async fn listen_rx(
 
     let mut sx = session(hw);
     if !start_radio(&mut sx, i2c).await {
-        return Err(());
+        return Err(ListenError::SessionFailed);
     }
 
     let setup = async {
@@ -906,7 +915,7 @@ pub(crate) async fn listen_rx(
             papermono_log::LoraFailure::Chip,
         );
         stop_radio(&mut sx, i2c).await;
-        return Err(());
+        return Err(ListenError::SessionFailed);
     }
 
     // 4. Debounce initial tap: wait until finger is lifted off glass (up to 400 ms)
@@ -946,7 +955,7 @@ pub(crate) async fn listen_rx(
                     papermono_log::LoraFailure::Chip,
                 );
                 stop_radio(&mut sx, i2c).await;
-                return Err(());
+                return Err(ListenError::SessionFailed);
             }
         }
     }
@@ -971,7 +980,7 @@ pub(crate) async fn listen_rx(
         if cleanup_ok {
             Ok(Some(sample))
         } else {
-            Err(())
+            Err(ListenError::SessionFailed)
         }
     } else {
         // A failed signal read is an operation error, never an ambient value.
@@ -984,7 +993,7 @@ pub(crate) async fn listen_rx(
                     papermono_log::LoraFailure::Chip,
                 );
                 stop_radio(&mut sx, i2c).await;
-                return Err(());
+                return Err(ListenError::SessionFailed);
             }
         };
         let cleanup_ok = finish_radio(&mut sx, i2c).await;
@@ -996,20 +1005,21 @@ pub(crate) async fn listen_rx(
         if cleanup_ok {
             Ok(None)
         } else {
-            Err(())
+            Err(ListenError::SessionFailed)
         }
     }
 }
 
-/// Fallback listen on Lite SKU.
+/// Returns [`ListenError::Unavailable`] on C153-Lite without accessing the
+/// shared system I2C bus or driving the unpopulated LoRa GPIOs.
 #[cfg(not(feature = "c153"))]
-pub(crate) async fn listen_rx(
+pub async fn listen_rx(
     _i2c: &mut crate::ioe::SysI2c,
     _btn_a: &esp_hal::gpio::Input<'static>,
     _btn_b: &esp_hal::gpio::Input<'static>,
     _tp: &mut esp_hal::gpio::Input<'static>,
-) -> Result<Option<papermono_log::LoraRxSample>, ()> {
-    Err(())
+) -> Result<Option<papermono_log::LoraRxSample>, ListenError> {
+    Err(ListenError::Unavailable)
 }
 
 /// Executes a full sweep across the US915 band (104 channels, 902.125 MHz to 927.875 MHz).
