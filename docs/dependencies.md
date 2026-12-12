@@ -27,13 +27,13 @@ compiler cannot build that target. Setup is in
 | Embassy | Executor 0.10.0, sync 0.8.0, time 0.5.1, net 0.9.1, futures 0.1.2 |
 | BLE host and macros | TrouBLE commit [`866ee711c14f9d4011ca7079c5c4af0f64a1f1bb`](https://github.com/embassy-rs/trouble/tree/866ee711c14f9d4011ca7079c5c4af0f64a1f1bb), with `bt-hci` 0.11 |
 | Crypto API and software backend | Embassy commit [`bd35bd7a7d19147c8bcae9c2eda99b25e597294c`](https://github.com/embassy-rs/embassy/tree/bd35bd7a7d19147c8bcae9c2eda99b25e597294c), stable `rand_chacha` 0.10.0 with default features disabled |
-| LoRa | Published `lora-phy` 3.0.1 and `lora-modulation` 0.1.5; default/LoRaWAN features disabled |
+| LoRa | `lora-phy` and `lora-modulation` at [`8131a7b80178d94b29ef9a5bcf7033d9b43ee034`](https://github.com/lora-rs/lora-rs/tree/8131a7b80178d94b29ef9a5bcf7033d9b43ee034), with default and LoRaWAN features disabled |
 | Host library | `espflash` 4.7.0, `fs4` 1.1.1, `ctrlc` 3.5.4, `serde` 1.0.230, `serde_json` 1.0.157, `sha2` 0.11.3 |
 | Host CLI | `clap` 4.6.10, `env_logger` 0.11.13 |
 | Asset tools | `image` 0.25.10, [`resvg` 0.51.0](https://github.com/linebender/resvg/releases/tag/v0.51.0) |
 | NFC decoding | `ctap-types` 0.6.0, `cbor-smol` 0.5.2, `heapless` 0.9.4 |
 
-Manifests use full commit hashes for the two approved source pins. The
+Manifests use full commit hashes for the approved source pins. The
 lockfile also preserves Embassy crypto's upstream `unitrait` pin at
 [`bb96601b3d293fa27d1ca2891f6ea148e534e433`](https://github.com/embassy-rs/unitrait/tree/bb96601b3d293fa27d1ca2891f6ea148e534e433).
 Other direct dependencies use the inventoried stable releases.
@@ -52,13 +52,12 @@ and [upstream passkey example](https://github.com/embassy-rs/trouble/blob/866ee7
 Passkey display, CDC events, GATT services, RAM-only bonds and Wi-Fi
 coexistence remain part of the firmware contract.
 
-The LoRa wrapper retains upstream SF/BW/CR/frequency validation, then
-programs modulation locally so `lora-modulation`'s LDRO calculation applies
-to every bandwidth without private-field access. The masked TX bandwidth
-workaround preserves unrelated bits. Authority is cached catalog `sx1262`
-Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2 “Workaround”.
-Transport faults and cancellation still invalidate readiness and require
-shutdown/startup recovery. Board sequencing and TX guards are unchanged.
+The LoRa wrapper delegates parameter validation, modulation programming and
+the masked TX bandwidth workaround to upstream. The Semtech SWL2001 table
+enables LDRO at all spreading factors through 31.25 kHz. Chip authority is
+catalog `sx1262` Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2
+“Workaround”. Transport faults and cancellation invalidate readiness and
+require shutdown/startup recovery. The board owns sequencing and TX guards.
 See [CRATES.md](CRATES.md#sx1262-upstream-comparison).
 
 Host hashing keeps the same 64-character lowercase SHA-256 strings for
@@ -92,10 +91,11 @@ cargo xtask build-fw embassy-debug --no-default-features \
 RustSec audit. Firmware packaging links crypto registrations as well as
 checking source APIs. The host crypto harness compiles the exact firmware
 glue and exercises uninitialized failure, seeded RNG output, AES/CMAC
-vectors and P-256 agreement. LoRa tests cover all eight spreading factors,
-ten bandwidths and four coding rates, masked workaround bits, validation,
-transport failures and cancellation between commands. Asset encoding tests
-run in a temporary directory and compare the existing bitmap and checksum.
+vectors and P-256 agreement. LoRa tests exercise the SPI bytes for all eight
+spreading factors, ten bandwidths and four coding rates. They also cover
+masked workaround bits, validation, transport failures and cancellation
+between commands. Asset encoding tests run in a temporary directory and
+compare the existing bitmap and checksum.
 
 Minimum-compiler checks and the radio-disabled dependency check:
 

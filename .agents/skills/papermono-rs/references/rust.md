@@ -145,13 +145,12 @@ A release / B press edges with 3-sample IMU hysteresis
 
 ## SX1262 wrapper and diagnostics
 
-`sx1262-phy` is a host-testable `no_std` wrapper around published
-`lora-phy` 3.0.1 and `lora-modulation` 0.1.5. Default/LoRaWAN features are
-disabled; publication remains disabled pending separate package review.
-Board/chip crates keep Rust 1.88. After upstream validation, modulation and
-the masked bandwidth workaround are programmed locally with calculated LDRO,
-without private upstream fields. Catalog `sx1262` Rev 2.2 §13.4.5.2
-“LoRa Modulation Parameters” and §15.1.2 “Workaround” are authoritative. Chip I/O
+`sx1262-phy` is a host-testable `no_std` wrapper around pinned `lora-phy`
+and `lora-modulation`. Default and LoRaWAN features are disabled. Registry
+publication requires a separate package review. Board/chip crates keep Rust
+1.88. Upstream validates and programs modulation with the Semtech LDRO
+table and masked bandwidth workaround. Catalog `sx1262` Rev 2.2 §13.4.5.2
+“LoRa Modulation Parameters” and §15.1.2 “Workaround” govern the chip. Chip I/O
 awaits async `SpiDevice`, BUSY input and caller-supplied async delay.
 `release` returns those resources and hooks without I/O; shutdown is explicit.
 Repeated active startup preserves configuration and counters. Firmware keeps

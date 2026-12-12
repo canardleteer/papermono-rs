@@ -39,16 +39,20 @@ The module interfaces with the ESP32-S3, M5PM1 PMIC, and M5IOE1 expander:
    functionality (`MTCK`, `MTDO`, `MTDI`) on the ESP32-S3. Firmware must
    configure them as general-purpose GPIOs / SPI signals before issuing
    transactions.
+
 2. **BUSY Line Timing**: Per catalog `sx1262` §8.3.1 “BUSY Control Line”,
    the MCU must verify
    that `SX_BUSY` is low before asserting `SX_NSS` for an SPI transaction.
    `GPIO21` does not have an internal pull resistor on the ESP32-S3.
+
 3. **Power-Gated Domain**: The module is powered from `3V3_L2_LoRa`. To safely
    probe the device, M5PM1 `G2` must be enabled, `SX_NRST` (`PYG10`) held high,
    and sufficient boot delay allowed before querying `GetStatus` (opcode `0xC0`).
+
 4. **RF Safety**: Do not configure continuous transmission or unmodulated
    carrier in standard diagnostic runs. Keep transmission duty cycles compliant
    with local regulatory provisions (868 MHz EU / 915 MHz US).
+
 5. **Antenna Path and Switch Configuration**:
    The schematic routes `PYB_LoRa_ANT_SW` to M5IOE1 `PYG2`. On hardware,
    this line controls an RF switch that gates the built-in FPC antenna to
@@ -62,6 +66,7 @@ The module interfaces with the ESP32-S3, M5PM1 PMIC, and M5IOE1 expander:
    That conflicts with the historical HIGH reception evidence and
    retained session policy; [the source inventory](../references/sources.md#papermono-lora-antenna-and-power-conflicts)
    keeps the RX polarity unresolved pending C153 RF measurements.
+
 6. **Confirmed Live Verification**:
    Hardware verified live on PaperMono (`C153`) (2026-09-05):
    - SPI interface, status queries (`0xC0` → `0xAA` `STBY_RC`), and power
@@ -176,13 +181,12 @@ See
 
 ## Async chip-operation evidence
 
-Published `lora-phy` 3.0.1 and `lora-modulation` 0.1.5 have default/LoRaWAN
-features disabled. After upstream validation, the wrapper programs modulation
-locally per `sx1262` Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters”, using
-LDRO from symbol duration without accessing private upstream fields. The
-masked TX bandwidth workaround follows §15.1.2 “Workaround”. Its widened
-airtime calculation
-covers CRC selection, 16-bit preambles and SF5/SF6 rules from
+Pinned `lora-phy` and `lora-modulation` have default and LoRaWAN features
+disabled. Upstream programs modulation per `sx1262` Rev 2.2 §13.4.5.2
+“LoRa Modulation Parameters”, follows the Semtech reference LDRO table and
+applies the masked TX bandwidth update from §15.1.2 “Workaround”. The
+wrapper's widened airtime calculation covers CRC selection, 16-bit preambles
+and SF5/SF6 rules from
 [Semtech's reference implementation](https://github.com/Lora-net/sx126x_driver/blob/a10c5dfdf89788c6ac805e9fe98889de44175aa2/src/sx126x.c#L1084).
 
 Every SPI transaction checks BUSY first, waits one microsecond after NSS

@@ -12,9 +12,8 @@ The board contract and a safety-first host CLI (`cargo xtask`)
 are here. Board crates:
 `m5stack-papermono-lite` (`C153-Lite`, shared map) and
 `m5stack-papermono` (`C153`, NFC + LoRa).
-The generic [`sx1262-phy`](crates/sx1262-phy) wraps published
-`lora-phy` 3.0.1 with awaited chip I/O and explicit lifecycle and TX-readiness
-hooks.
+The generic [`sx1262-phy`](crates/sx1262-phy) wraps pinned `lora-phy` with
+awaited chip I/O and explicit lifecycle and TX-readiness hooks.
 `simple-debug-fw` and `embassy-debug-fw` are workspace members,
 not default-members.
 Board/chip crates require Rust 1.88; host tools and simple firmware require

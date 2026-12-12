@@ -414,7 +414,7 @@ that probe succeeds. Mic, SD, and LoRa init stay deferred.
 
 ## SX1262 lifecycle confirmation
 
-The generic `sx1262-phy` wrapper delegates modem operations to published
+The generic `sx1262-phy` wrapper delegates modem operations to pinned
 `lora-phy`; pins and presets remain in the PaperMono BSP. PaperMono
 `RadioHooks` lends system I2C for reset, rail and antenna control and
 readback. Keep `PYG2` high across packet operations, standby and channel
@@ -440,13 +440,12 @@ module controls must not replace PaperMono's own wiring references.
 
 ## Async SX1262 commands
 
-The repository now uses published `lora-phy` 3.0.1 / `lora-modulation`
-0.1.5. Modulation is validated upstream, then programmed locally with LDRO
-from symbol duration and a masked TX bandwidth workaround. See the
-[encoding map](resources/stamp-lora-1262.md#session-control-and-confirmation).
-The [2026-11-01 dependency upgrade](../../../docs/dependencies.md) has
-host verification only; dated live results in this skill precede that stack.
-The software crypto change does not close BLE, coexistence or RF measurements.
+The pinned `lora-phy` and `lora-modulation` revision validates and programs
+modulation with the Semtech LDRO table and masked TX bandwidth workaround.
+See the [encoding map](resources/stamp-lora-1262.md#session-control-and-confirmation)
+and [source comparison](references/sources.md#sx1262-ldro-reference).
+The [dependency upgrade](../../../docs/dependencies.md) has host verification
+only. Dated BLE, coexistence and RF measurements describe earlier firmware.
 
 The generic chip wrapper uses awaited SPI devices and cooperative BUSY delays.
 Board pin/rail policy stays in `RadioHooks`; firmware composes NSS and retains

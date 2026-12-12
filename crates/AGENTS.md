@@ -18,14 +18,14 @@ only). Rules: [docs/API-RULES.md](../docs/API-RULES.md).
 `st25r3916` uses `ctap-types` 0.6 and `cbor-smol` 0.5 with `heapless` 0.9.4
 for bounded smart-card decoding on Rust 1.88.
 
-`sx1262-phy/` is the generic SX1262 wrapper around published `lora-phy` 3.0.1
-and `lora-modulation` 0.1.5. Board-neutral hooks receive borrowed context.
+`sx1262-phy/` wraps `lora-phy` and `lora-modulation` at the same pinned
+revision. Board-neutral hooks receive borrowed context.
 Default hooks deny TX; raw `SetTx` requires the same session guard.
 All chip I/O awaits async `SpiDevice` and caller-supplied delay. Default
-features and LoRaWAN stay disabled. Retain upstream parameter validation;
-program modulation locally with computed LDRO and a masked TX bandwidth
-workaround, per catalog `sx1262` Rev 2.2 §13.4.5.2 “LoRa Modulation
-Parameters” and §15.1.2 “Workaround”.
+features and LoRaWAN stay disabled. Delegate parameter validation, modulation,
+LDRO and the masked TX bandwidth workaround to upstream. Preserve catalog
+`sx1262` Rev 2.2 §13.4.5.2 “LoRa Modulation Parameters” and §15.1.2
+“Workaround” citations.
 Keep NSS composition outside the crate. Cancelled sequences invalidate
 readiness; restore NSS, then shutdown/startup before TX. Both typed/raw TX
 require a nonzero chip timeout. Registry publication remains disabled pending
