@@ -2,16 +2,14 @@
 //!
 //! Reset and VDD are expander nets ([`crate::ioe1::TOUCH_RST`],
 //! [`crate::ioe1::TOUCH_VDD_ENABLE`]). INT is [`crate::pins::TOUCH_INT`].
-//! XY decode is M5GFX `getTouchRaw` ([`decode_m5gfx`]), not a
-//! public `ft6336g` map. Lite (2026-09-01): official-portrait
-//! samples matched ink.
+//! XY decoding uses M5GFX `getTouchRaw` ([`decode_m5gfx`]).
 
 /// 7-bit address. Same as [`crate::addresses::FT6336G`].
 pub const ADDRESS: u8 = crate::addresses::FT6336G;
 
 /// Touch active-area minimum X (official tables).
 ///
-/// Lite (`C153-Lite`, 2026-09-01) midline slides reached 5.
+/// Measured on C153-Lite in portrait.
 pub const ACTIVE_MIN_X: u16 = 5;
 /// Touch active-area maximum X (official tables).
 ///
@@ -29,8 +27,7 @@ pub const ACTIVE_MAX_Y: u16 = 795;
 /// Official PaperMono Arduino example `MAX_TOUCH_POINTS`.
 ///
 /// Public `ft6336g` FEATURES: 1 point + gestures / 2 points.
-/// Lite walk (2026-09-01) saw `n=1` only. Two-point on this
-/// FPC is still `nyc-ft6336-points`.
+/// Two-point support on the installed FPC remains open.
 pub const MAX_POINTS: u8 = 2;
 
 /// M5GFX `Touch_FT5x06::getTouchRaw` start register (`reg_number = 2`).

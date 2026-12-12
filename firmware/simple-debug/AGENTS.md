@@ -1,7 +1,8 @@
 # simple-debug-fw
 
-Blocking `esp-hal` 1.3.0 proof-of-life image. Requires Xtensa Rust 1.100. See
-[dependencies.md](../../docs/dependencies.md). Workspace member, **not** a
+Blocking `esp-hal` proof-of-life image. See the
+[Xtensa toolchain setup](../../docs/getting-started.md#the-firmware-xtensa).
+Workspace member, **not** a
 default-member: host `cargo test` must not compile this package.
 
 First SKU: PaperMono-Lite via `m5stack-papermono-lite`.
@@ -23,12 +24,8 @@ simple-debug: edge t_ms=1250 btn_a=1->0
 Firmware emits CRLF. `hello` repeats every 10 s. Extra GPIOs are
 inputs only (BOOT_OUT, PMIC IRQ, touch INT, IOE1 IRQ, EPD BUSY).
 
-Lite (`C153-Lite`) printed those lines after `flash-app`.
-Idle `gpio` with I2C and the panel off:
-`boot=1 pmic_irq=0 tp=0 ioe=1 busy=0`. First CDC attach can
-glue two `hb` lines; split on `simple-debug:` as well as
-newline. Silicon table:
-[measure.md](../../.agents/skills/m5stack-papermono-hardware/references/measure.md).
+First CDC attach can join two `hb` lines. Split on `simple-debug:` as well
+as newline.
 
 ```shell
 cargo xtask build-fw simple-debug

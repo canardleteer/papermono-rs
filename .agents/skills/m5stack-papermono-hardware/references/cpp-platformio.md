@@ -14,7 +14,6 @@ PaperMono (`C153`):
 
 ```ini
 [env:m5stack-papermono]
-platform = espressif32@6.12.0
 board = esp32-s3-devkitm-1
 framework = arduino
 board_build.partitions = default_16MB.csv
@@ -49,18 +48,12 @@ product’s pinout. Pins still come from M5Unified + this skill.
   [M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo)
   (MIT). HAL under `main/hal/`. Pin the commit and sequences
   in [user-demo.md](user-demo.md). Lite stock table matches
-  that CSV
-  ([measure.md](measure.md)); the same table is confirmed on both SKUs
-  ([measure.md](measure.md)).
+  that CSV on both SKUs. [Measured partitions](measure.md#factory-flash).
 - OTP:
   [M5PaperMono-OTP-Demo](https://github.com/m5stack/M5PaperMono-OTP-Demo)
   (MIT). Direct SSD1677 + OTP; names
   `DEPG0397BBS770F3HP-XM`. Direct IDF dep is
-  [M5Unified](https://github.com/m5stack/M5Unified); lock
-  pulls M5GFX privately through M5Unified; do not treat that
-  example lock as the current M5GFX release. Current Arduino
-  tutorials require M5GFX >= 0.2.27; release 0.2.31 is current
-  as checked 2026-10-01. The panel sequences are
+  [M5Unified](https://github.com/m5stack/M5Unified). The panel sequences are
   `components/EDP_OTP_LUT_demo`, not
   `Panel_SSD1677_4Gray`.
 
@@ -78,9 +71,7 @@ and the SSD1677 write cap are 20 MHz
 Include order (ESP-IDF): `M5Unified.h` before `M5PM1.h` /
 `M5IOE1.h` unless `CONFIG_I2C_BUS_BACKWARD_CONFIG` (upstream
 README). UserDemo `Hal::init` still calls `M5.begin` first.
-`main/idf_component.yml` pins `m5stack/m5pm1` ^1.0.7,
-`m5stack/m5ioe1` ^1.0.9, `espressif/arduino-esp32` ^3.3.10
-at the V1.2 commit. M5IOE1 `begin` wake/retry/REV `'W'` at
+M5IOE1 `begin` wake/retry/REV `'W'` at
 `0x4F`: [user-demo.md](user-demo.md).
 
 ## Arduino / UiFlow2

@@ -46,12 +46,8 @@ not default-members. Nearest rules:
 - Device I/O lives in `papermono-host` via the
   [`espflash`](https://crates.io/crates/espflash) **library**
   (`default-features = false`, `serialport`). Do not enable
-  espflash's `cli` feature. Workspace `package.rust-version` is **1.88**
-  for board/chip crates. `papermono-host` and `xtask` require **1.95**.
-  Both firmware examples require Xtensa Rust **1.100**. Use espflash 4.7
-  and the ESP HAL 1.3.0 / RTOS 0.5.0 family. The
-  [dependency guide](../../../../docs/dependencies.md) records the radio
-  release candidate and Git pins.
+  espflash's `cli` feature. Use the manifests for minimum Rust versions
+  and the [CI workflow](../../../../.github/workflows/ci.yml) for toolchain setup.
 - Live `papermono-host` methods take
   [`uart_lock::try_acquire`](xtask.md#usb-session-lock). New
   USB-touching in-repo tools reuse that same lock.
@@ -76,9 +72,7 @@ not default-members. Nearest rules:
   members, refresh it and rerun the gate. The workspace's board minimum
   can hold back packages used only by host or firmware. Use a targeted
   `cargo update --precise` for those packages after checking which compiler
-  builds them. Run the documented Rust 1.88 board checks, Rust 1.95 host
-  tests and firmware gate. The active audit warning and its upstream build
-  dependency chain are in the [dependency guide](../../../../docs/dependencies.md#rustsec-audit).
+  builds them. Run [minimum-compiler and firmware checks](../../../../docs/dependencies.md#reproduce-host-verification).
 - Host-only `cargo xtask build-fw` wraps `cargo +esp` and
   `espflash save-image --flash-size 16mb` (no port) for a
   `flash-app` payload. `flash-app` writes snapshot `factory`

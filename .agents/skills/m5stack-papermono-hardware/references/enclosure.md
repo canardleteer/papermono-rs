@@ -62,7 +62,7 @@ In that hold, top to bottom on the left edge:
 microSD is the slot on the bottom-left of this hold, USB-C
 centered on the bottom edge.
 
-**Lite (`C153-Lite`, 2026-09-01):** in that hold, upper black
+On `C153-Lite` in that hold, the upper black
 key (BUTTON A) is GPIO2; lower (BUTTON B) is GPIO3. Idle is
 high (`1`); press is low (`0`). `C153` not measured.
 [nyc-enclosure-edges](../resources/not-yet-confirmed.md#nyc-enclosure-edges).
@@ -71,20 +71,13 @@ Official: 2 user buttons + 1 power button (ON / OFF / RESET /
 BOOT). Short press = on/reset. Double press = off. Hold ~2 s
 until red LED blinks = download mode.
 
-**Lite (`C153-Lite`, 2026-09-02):** those three gestures
-match. Short ~0.25 s resets. Hold ~2 s to first blink
-(small red, not RGB). Double-press off with USB unplugged
-(gap too short to time). `C153` still
-[nyc-power-button](../resources/not-yet-confirmed.md#nyc-power-button).
+See [power-button observations](power-and-sleep.md#power-button-m5pm1).
 
 RGB LED is on the **side** of the body (official). Red is
 `LED_EN_PP` (not PWM). Green/blue are M5IOE1 PWM.
 
-**Lite (`C153-Lite`, 2026-09-02):** operator also sees a
-tiny **rear-window** LED that stays red while USB is
-charging. It did not change color during the gated charge
-read. That is the charger lamp, not the side RGB.
-[nyc-charge-stat](../resources/not-yet-confirmed.md#nyc-charge-stat).
+The separate rear-window charger LED stayed red during the `C153-Lite`
+gated charge check. See [charge status](../resources/not-yet-confirmed.md#nyc-charge-stat).
 
 ## What this drawing is not
 

@@ -1,14 +1,7 @@
 # Sensors, mic, RGB
 
-I2C devices share GPIO47/48. Addresses:
-[pin-map.md](pin-map.md). Lite official M5IOE1 `begin`
-ACKed at board `0x4F` (`ioe_addr=4f`); named-register /
-address-only `read` at `0x4F` had NAKed. PM1, RX8130,
-BMI270 ACK; leftover `0x50` NAK; FT `0x38` ACK after
-EN/RST (`tp=1`). Lite advertised roster
-(2026-09-02): `ack=32,38,4f,68,6e nak=50,6f,75`.
-C153 system-I2C roster (2026-09-05), with `PYG4` asserted:
-`ack=32,38,4f,50,68,6e` ([measure.md](measure.md)).
+I2C devices share GPIO47/48. See the [pin map](pin-map.md) and
+[observed device roster](measure.md#shared-peripherals).
 
 ## BMI270
 
@@ -20,9 +13,7 @@ Arduino intent; UserDemo `configureBmi270AnyMotion` tries
 `0x68` then `0x69` and maps any-motion to INT1
 ([user-demo.md](user-demo.md)). Confirm on a unit:
 [nyc-pm1-wake](../resources/not-yet-confirmed.md#nyc-pm1-wake).
-`CHIP_ID` payload: Lite CDC `imu_id=24` (2026-09-01 and
-2026-09-02). Optional later: a motion sample. The C153 roster
-confirms address ACK only; chip identity remains open.
+`C153-Lite` reported `imu_id=24`. Read `CHIP_ID` separately on `C153`.
 
 ### Enclosure orientation (embassy-debug `orient`)
 
@@ -31,14 +22,9 @@ Sticky-rs-style dominant-axis classify (0.70 g threshold) lives in
 in-plane page. Firmware draws in `PageRotation` page space and maps
 into the fixed USB-C-down 480×800 framebuffer.
 
-**Lite (`C153-Lite`, 2026-09-04) axis map:** with glass toward
-the operator, USB-C down is dominant on BMI270 **−X** (not Y).
-X↔Y vs sticky-rs LSM6. Embassy-debug `--features orient`:
-−X → `Portrait0`, +X → `Portrait180`, +Y → `Landscape0`
-(USB-C right), −Y → `Landscape180` (USB-C left). Face ±Z
-unchanged. Aspect confirmed 2026-09-04 (USB-C down was
-landscape before X↔Y); landscape Y signs flipped the same
-day after glass showed landscape upside-down.
+With the `C153-Lite` panel facing the operator, −X maps to `Portrait0`
+(USB-C down), +X to `Portrait180`, +Y to `Landscape0` (USB-C right), and
+−Y to `Landscape180` (USB-C left). Keep the existing page on ±Z.
 
 Init uses the Bosch standard 8 KiB `bmi270_config_file`
 (`bmi270_config.SOURCE.md`) with `INIT_ADDR_0`/`INIT_ADDR_1`
@@ -59,8 +45,8 @@ are garbled — do not invent a 7-bit from it. I2C up to 400 kHz.
 INT to M5PM1 G0. L0 keeps RTC on battery. Timer wake is
 documented
 ([nyc-pm1-wake](../resources/not-yet-confirmed.md#nyc-pm1-wake)).
-Read-only `FLAG` (`0x1D`): Lite CDC `rtc_flag=31`
-(2026-09-02). Catalog id `rx8130ce`, Register Table Flag
+Read-only `FLAG` (`0x1D`): C153-Lite reported `rtc_flag=31`.
+Catalog id `rx8130ce`, Register Table Flag
 Register bits `[7:0]` `VBLF` / `0` / `UF` / `TF` / `AF` /
 `RSF` / `VLF` / `VBFF`. `0x31` is `UF|TF|VBFF`. Do not
 write `SEC`. The C153 roster confirms address ACK only; a
@@ -78,14 +64,8 @@ Part: LMD4737T261-AC02. CLK GPIO45, DAT GPIO46, enable M5IOE1
 
 Rate / slot / hole energy:
 [nyc-pdm-mic](../resources/not-yet-confirmed.md#nyc-pdm-mic).
-Lite PDM bring-up idle (80 ms, parked): `rms≈1356–1422`
-`peak=12917`. Later live 16 kHz **right**: quiet
-`rms≈1370–1395` (`peak≈14029` is the window-start
-spike). Phone A through the hole, BUTTON A dump:
-`mic pcm hz=0 n=256`, DC floor **−8**, sine-like tail
-period ~32–44 samples
-([measure.md](measure.md)). UserDemo
-`hal_mic.cpp` intent: `I2S_NUM_0`, 16 kHz,
+On `C153-Lite`, the 16 kHz right slot captured a tone through the case
+opening. The factory demo's `hal_mic.cpp` configures `I2S_NUM_0`, 16 kHz,
 `input_only_right`, `PYG12` off then on before `M5.Mic.begin`.
 Hold `PYG12` off when unused so the capsule is not
 half-powered. After `Hal::initRgb`, UserDemo leaves `PDM_EN` **high**
@@ -108,8 +88,6 @@ Factory demo / M5Unified PWM: 5 kHz, 8-bit duty.
 After power-on, red follows M5PM1 default (download-mode blink
 uses this die).
 
-Confirmed live on `C153-Lite` (2026-09-03): writing `0` to bit 4
-(`0x10`) of M5PM1 register `0x06` (`PWR_CFG`) extinguishes the
-red status LED, and writing `1` turns it back on. Used in
-`embassy-debug-fw` to eliminate the 1–3 mA ballast current drain
-during low-power light sleep.
+On `C153-Lite`, clearing `PWR_CFG.LED_EN_PP` extinguishes the red status
+LED, and setting it turns it back on. Firmware clears it during button
+light sleep.

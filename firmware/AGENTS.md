@@ -53,10 +53,9 @@ file as the only copy.
 
 ## Compiler and crypto stack
 
-Both examples require Xtensa Rust 1.100. Use the published ESP HAL 1.3.0
-and RTOS 0.5.0 family, including `esp-radio` 1.0.0-rc.0. TrouBLE and Embassy
-crypto use full revision pins in the manifest. See
-[dependencies.md](../docs/dependencies.md).
+Build both examples with the Xtensa compiler selected by the
+[CI workflow](../.github/workflows/ci.yml). The package manifests declare
+the compatible ESP stack and crypto dependencies.
 
 `radio` alone enables the software AES-128 ECB, AES-128 CMAC and P-256
 ECDH drivers and one ChaCha12 RNG registration. Seed before BLE startup
@@ -79,12 +78,8 @@ One active wrapper also supports sustained operation without antenna
 control changes between packets, standby or channel changes.
 Startup follows the current PaperMono LoRa tutorial's rail-first
 200 ms wait, 100 ms reset assertion and 200 ms after release, then
-BUSY readiness. These timings have host mock coverage; C153 physical
-confirmation of the delay values remains open. A normal C153
-receive session on 2026-10-02 confirmed startup/high and shutdown/low antenna
-readbacks, `checks=2 failures=0 cleanup=ok`, and one received packet; it does
-not confirm reset timing, failure recovery, or TX behavior. See the hardware
-[measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md).
+BUSY readiness. Physical timing and recovery remain open on C153. See
+[LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora).
 
 Initial verification interval is one. Failures emit typed `lora_control`
 warnings, invalidate readiness and run cleanup; `lora_session` totals
@@ -158,10 +153,6 @@ What not to do:
 
 `GrayFull` invalidates the mono baseline. `Partial` needs
 that baseline. After gray, `MonoFull` before any `Partial`.
-**Lite (2026-09-01) failure, abandoned:** skip left Ferris
-until overdrawn; the `Partial` was fast. Successes and
-failures: hardware skill
-[display.md](../.agents/skills/m5stack-papermono-hardware/references/display.md#refresh-trials-lite-2026-09-01).
 After shared `PARTIALS_BEFORE_FULL` (10) partials, the next monochrome
 update uses `MonoFull`, including same-card redraws. Use the shared
 `display::mono_full_due` helper; it also requires a full refresh when

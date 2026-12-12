@@ -15,8 +15,8 @@ only). Rules: [docs/API-RULES.md](../docs/API-RULES.md).
 | `m5stack-papermono-lite/` | `C153-Lite` | Shared pin map (both SKUs) + `BoardModel` enum and profile |
 | `m5stack-papermono/` | `C153` | Re-exports Lite; adds NFC + LoRa |
 
-`st25r3916` uses `ctap-types` 0.6 and `cbor-smol` 0.5 with `heapless` 0.9.4
-for bounded smart-card decoding on Rust 1.88.
+`st25r3916` uses `ctap-types`, `cbor-smol`, and bounded `heapless` buffers for
+smart-card decoding.
 
 `sx1262-phy/` wraps `lora-phy` and `lora-modulation` at the same pinned
 revision. Board-neutral hooks receive borrowed context.
@@ -30,17 +30,15 @@ Keep NSS composition outside the crate. Cancelled sequences invalidate
 readiness; restore NSS, then shutdown/startup before TX. Both typed/raw TX
 require a nonzero chip timeout. Registry publication remains disabled pending
 separate package review.
-Board/chip crates retain Rust 1.88.
+Board/chip crates inherit the workspace Rust minimum.
 BSP pins, power sequencing and antenna confirmation remain in
 `m5stack-papermono::lora`.
 
 C153 startup follows the current M5Stack PaperMono LoRa tutorial:
 rail enabled, 200 ms settling, reset asserted for 100 ms, then 200 ms
-after release. Antenna control stays high until shutdown. A normal C153 async
-RX session on 2026-10-02 confirmed startup/shutdown readbacks and received one
-controlled packet. Host mocks check sequencing and durations; the actual delay
-values and TX RF output remain open in the hardware
-[measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md).
+after release. Antenna control stays high until shutdown. Actual delays and
+TX RF output remain open. See
+[C153 LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora).
 
 ## SKU split
 

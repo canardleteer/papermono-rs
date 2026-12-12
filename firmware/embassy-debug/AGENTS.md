@@ -37,7 +37,7 @@ Landing image: **`c153` + `touch` + `panel` + `sleep` + `radio` + `orient`**
 | `mic` | **off** | PDM energy + hold-A PCM dump |
 | `radio` | on | BLE pairing + Wi-Fi survey / SoftAP cards + wifi/ble counts. No MAC/BSSID/IRK. No NVS |
 | `sleep` | on | Button A hold 2 s to sleep, 1 s A/B hold to wake |
-| `orient` | on | BMI270 page rotation (sticky-rs style). Lite axis map glass-confirmed 2026-09-04 |
+| `orient` | on | BMI270 page rotation |
 | `lite` | off | Minimal-footprint profile: prunes C153 driver crates at compile time |
 
 `mic`, `panel`, `sleep`, and `orient` depend on `touch`
@@ -95,23 +95,21 @@ survey runs continuously until touching `[ STOP SURVEY ]`
 
 ## Dependency and entropy contract
 
-This image requires Xtensa Rust 1.100. The
-[dependency stack](../../docs/dependencies.md) records the published ESP
-family, the radio release candidate and the full TrouBLE/crypto revision pins.
+See [dependencies by feature](../../docs/dependencies.md#dependencies-by-board-feature)
+and the [firmware manifest](Cargo.toml).
 Only `radio` enables crypto: `csprng` registers one ChaCha12 RNG and links
 the AES-128 ECB/CMAC and P-256 ECDH software drivers. Seed it from an
 enabled HAL TRNG, then release both the TRNG and temporary ADC source
 before BLE or Wi-Fi initialization. Unseeded calls fail explicitly.
 Bonds remain RAM-only; passkeys, CDC events and GATT retain their behavior.
-Host tests and link checks do not revalidate pairing/coexistence on either
-SKU; dated results below precede this dependency upgrade.
+Pairing and coexistence require on-unit validation for each SKU.
 
 The ESP32-S3 starts in station mode for passive surveys. Use the shared
 16.5 dBm ceiling at startup and after each change to WPA2 SoftAP or back
 to station mode. If setting SoftAP mode or its limit fails, recover capped
 station mode. Drop the controller if recovery fails.
 
-## LoRa lifecycle evidence
+## LoRa lifecycle
 
 C153 diagnostics use one explicit startup/shutdown pair per ping,
 receive window or sweep. Board hooks confirm `PYG2` mode, drive, latch
@@ -249,12 +247,6 @@ cadence remains unconfirmed on either SKU.
    - Fetch: `curl -s http://192.168.4.1/` and confirm JSON battery / Wi-Fi
      fields; CDC should print `wifi_http`.
    - Disconnect and confirm client count drops on glass / CDC.
-   - First DHCP lease observed on Lite: `192.168.4.50`.
-
-Lite SoftAP host-verified 2026-09-04:
-[measure.md](../../.agents/skills/m5stack-papermono-hardware/references/measure.md).
-C153 radio survey and NFC/LoRa are confirmed. Other radio
-behavior is tracked per SKU in the measurement ledger.
 
 ## LoRa verification workflow (`c153`)
 
@@ -264,12 +256,8 @@ exercised via two interactive cards:
 Both use the BSP's rail-first startup: wait 200 ms before reset,
 assert it for 100 ms, release it and wait 200 ms before BUSY readiness.
 Keep PYG2 high until shutdown and preserve the existing PA/OCP profile.
-The delay values are host-tested and still await physical C153 measurement.
-A normal async receive session was live-confirmed on C153 on 2026-10-02:
-startup/shutdown readbacks passed, `lora_session checks=2 failures=0
-cleanup=ok`, and one controlled packet was received. Remaining hardware work
-is tracked in the
-[NYC ledger](../../.agents/skills/m5stack-papermono-hardware/resources/not-yet-confirmed.md).
+Physical delay measurements remain open on C153. See the
+[LoRa bench checks](../../.agents/skills/m5stack-papermono-hardware/resources/not-yet-confirmed.md#nyc-lora-async-timing).
 
 1. **LoRa Sweeper (`lora_scan`)**:
    - Sweeps across all 104 US915 channels (902.125 MHz to 927.875 MHz).
@@ -329,7 +317,7 @@ Default Cargo feature. Sticky-rs policy ported to BMI270:
   Volume (left edge) and frontlight (right edge) gutters are also evaluated in
   page space across all four orientations.
 - CDC `imu pose=… x=… y=… z=…` every 5 s and on page change.
-- Axis→pose (Lite 2026-09-04): −X `Portrait0`, +X `Portrait180`,
+- Axis-to-pose mapping on `C153-Lite` assigns −X `Portrait0`, +X `Portrait180`,
   +Y `Landscape0`, −Y `Landscape180`. `C153` still unconfirmed.
 - Same-card remaps honor the shared budget: `Partial` while allowed,
   then `MonoFull` after ten partials or without a mono baseline.

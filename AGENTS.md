@@ -2,9 +2,8 @@
 
 Board contract for the M5Stack PaperMono and PaperMono-Lite.
 Host tools live under `host/papermono-host/` and `xtask/`.
-Board/chip crates keep Rust 1.88. Host tools require 1.95. Both firmware
-images require Xtensa Rust 1.100. Dependency releases, approved pins
-and host-only validation: [docs/dependencies.md](docs/dependencies.md).
+Use the Cargo manifests for compiler requirements and the
+[validation guide](docs/dependencies.md) for host-only checks.
 Board crates live under `crates/`. Firmware images:
 `simple-debug-fw` and `embassy-debug-fw` are workspace members,
 not default-members.
@@ -49,7 +48,7 @@ default-members. `firmware/simple-debug` and
 rust-analyzer excludes `simple-debug-fw` and `embassy-debug-fw`.
 Board crate SKU split (two crates, not a feature):
 [crates/AGENTS.md](crates/AGENTS.md).
-Host CLI catalog and the tool verification ledger:
+Host CLI catalog:
 [papermono-rs xtask](.agents/skills/papermono-rs/references/xtask.md).
 Fresh-start how-to:
 [docs/getting-started.md](docs/getting-started.md).
@@ -129,7 +128,7 @@ mutually exclusive. WPA2 only (no WPA3 in the `esp-radio` blob).
 
 ## LoRa lifecycle and verification
 
-`sx1262-phy` wraps pinned `lora-phy` chip operations. Preserve Semtech
+`sx1262-phy` wraps SX1262 chip operations from `lora-phy`. Preserve Semtech
 catalog `sx1262` section citations when adapting them. Board nets,
 presets and `RadioHooks` stay in `m5stack-papermono::lora`. System I2C
 is borrowed for startup, shutdown and scheduled verification only.
@@ -145,10 +144,8 @@ cooperative BUSY polling. Await command sequences to completion; interrupted
 sequences require NSS recovery and
 shutdown/startup. Every TX requires a nonzero hardware timeout. Digital
 evidence does not validate the RF path. C153-Lite radio outputs remain
-undriven. One C153 receive session on 2026-10-02 confirmed normal startup/shutdown
-readbacks and one packet; it does not close failure recovery, sustained
-sessions, reset timing, or TX power. Record scope in the hardware
-[measurement ledger](.agents/skills/m5stack-papermono-hardware/references/measure.md).
+undriven. Scope physical claims to the observed operation and SKU. See
+the [hardware observations](.agents/skills/m5stack-papermono-hardware/references/measure.md#lora).
 
 ## Keep skills updated
 
@@ -162,7 +159,7 @@ flattening them.
 | Pin, rail, display, touch, sensor, enclosure, measurement backlog, or datasheet catalog | [m5stack-papermono-hardware](.agents/skills/m5stack-papermono-hardware/SKILL.md) (and a [sources.md](.agents/skills/m5stack-papermono-hardware/references/sources.md) conflict row if sources disagree). `docs/DATASHEETS.md` is a symlink of `resources/datasheets.md`. `docs/not-yet-confirmed.md` is a symlink of `resources/not-yet-confirmed.md` |
 | Hardware safety | [safety.md](.agents/skills/m5stack-papermono-hardware/references/safety.md) (`docs/SAFETY.md` is a symlink) **and** this file if it restates a row |
 | Agent rules that belong to one directory | that directory’s `AGENTS.md` (nearest file wins on conflict) |
-| Host CLI, xtask catalog, or tool verification ledger | [papermono-rs](.agents/skills/papermono-rs/SKILL.md) |
+| Host CLI or xtask catalog | [papermono-rs](.agents/skills/papermono-rs/SKILL.md) |
 | Board crates under `crates/` | [crates/AGENTS.md](crates/AGENTS.md) **and** the hardware skill pin-map |
 | Firmware packages under `firmware/` | [firmware/AGENTS.md](firmware/AGENTS.md) **and** the hardware skill (pins, opcodes, refresh modes) |
 | Flash-session packing (one image, many NYC) | this file **and** [papermono-rs](.agents/skills/papermono-rs/SKILL.md) **and** [not-yet-confirmed.md](.agents/skills/m5stack-papermono-hardware/resources/not-yet-confirmed.md) |
@@ -270,7 +267,7 @@ xtask catalog a human sees, update the matching row in the
 | --- | --- | --- |
 | [README.md](README.md) | humans | firmware-examples list, `docs/assets/*.png` gallery, xtask summary, SKUs, safety / getting-started / NYC / CRATES links |
 | [docs/getting-started.md](docs/getting-started.md) | humans | host verify, Xtensa, snapshot, Path A / Path B, troubleshooting, NYC / CRATES |
-| [docs/firmware-snapshot-management.md](docs/firmware-snapshot-management.md) | humans | capture, confirm, restore, tool ledger, honest limits |
+| [docs/firmware-snapshot-management.md](docs/firmware-snapshot-management.md) | humans | capture, confirm, restore, and snapshot limits |
 | [docs/CRATES.md](docs/CRATES.md) | humans + agents | pass / fail / written-here / constants-in-BSP |
 | [docs/API-RULES.md](docs/API-RULES.md) | humans + agents | chip-crate C-CTOR / C-FREE / no MCU LUT |
 | [firmware/simple-debug/README.md](firmware/simple-debug/README.md) | humans | CDC heartbeat, button check, flash / listen steps |
@@ -306,13 +303,30 @@ and maintain this file according to the
 across compatible agent clients, without assumptions about
 user-specific paths or session state.
 
+### Write for the current checkout
+
+- Describe current behavior, interfaces, constraints, and reproducible
+  commands. Keep migration narratives, dated work logs, and individual test
+  or audit results in Git history, pull requests, and CI runs.
+- Use `Cargo.toml` for Rust requirements and direct dependencies, `Cargo.lock`
+  for resolved versions and revisions, and the CI workflow for its toolchain
+  selections. Link to those sources from prose. Include version numbers when
+  they establish a compatibility boundary, identify an evidence source, or
+  help someone resolve a specific error. Explain what the number means and
+  keep it independent of routine dependency updates. Preserve intentional
+  human-authored context in the root README.
+- Record hardware observations when they establish a fact that the code
+  cannot prove. State the SKU, relevant setup, observed result, and remaining
+  uncertainty. Give each fact one home and link to it elsewhere. Preserve
+  identifiers and revisions needed to cite datasheets and source artifacts.
+
 Skills:
 
 - [m5stack-papermono-hardware](.agents/skills/m5stack-papermono-hardware/SKILL.md)
   — board contract (pins, rails, datasheets, SKU differences,
   source precedence). The skill user weighs conflicts.
 - [papermono-rs](.agents/skills/papermono-rs/SKILL.md)
-  — `cargo xtask`, USB session lock, tool verification ledger.
+  — `cargo xtask` and the USB session lock.
 - [crates/AGENTS.md](crates/AGENTS.md) — board crates, chip
   crates, and `papermono-log` line format.
 - [firmware/AGENTS.md](firmware/AGENTS.md) — named constants,
@@ -333,11 +347,8 @@ Official HTML `epd_*` times (`epd_quality` / `epd_text` /
 `epd_fast` / `epd_fastest`) are PaperMono laboratory
 results under M5GFX modes, reference only
 ([display.md](.agents/skills/m5stack-papermono-hardware/references/display.md)).
-PaperMono (`C153`) discovery is tracked on branch
-`feat/papermono-discovery`. The board crate (`m5stack-papermono`) provides
-safe discovery primitives and register constants for ST25R3916 NFC and Stamp
-LoRa-1262 (SX1262). Physical `C153` factory backup confirmed
-16 MB flash, stock partitions, and ESP-IDF v5.5.1 demo firmware.
+The `m5stack-papermono` board crate provides discovery primitives and
+register constants for ST25R3916 NFC and Stamp LoRa-1262 (SX1262).
 Both firmware packages default to `C153`. Build `C153-Lite` with
 `--no-default-features --features lite`; the default Embassy image includes
 NFC and LoRa discovery.

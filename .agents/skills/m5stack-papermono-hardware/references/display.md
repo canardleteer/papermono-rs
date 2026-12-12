@@ -50,7 +50,7 @@ titles stay on `RefreshMode` as a catalog only.
 
 The shared board-crate `display::mono_full_due(mono_ready, partials)`
 requires `MonoFull` when the mono baseline is absent or ten partials
-have accumulated. Embassy-debug uses this host-tested policy for
+have accumulated. Embassy-debug uses this policy for
 navigation, sleep notices, same-card status updates and orientation
 remaps. Target marks receive a full white clear first when due.
 Every partial increments the counter; each full refresh resets it.
@@ -58,8 +58,7 @@ There is no same-card exemption.
 
 This follows the current M5Stack product-page recommendation
 ([PaperMono](https://docs.m5stack.com/en/core/PaperMono),
-[PaperMono-Lite](https://docs.m5stack.com/en/core/PaperMono-Lite),
-reviewed 2026-10-01). Ghosting and panel-life behavior at this
+[PaperMono-Lite](https://docs.m5stack.com/en/core/PaperMono-Lite)). Ghosting and panel-life behavior at this
 cadence remain unmeasured for both SKUs:
 [nyc-partial-ghost](../resources/not-yet-confirmed.md#nyc-partial-ghost).
 
@@ -68,51 +67,19 @@ Do **not** upload `0x32`. Do **not** send `Partial` after
 Mode 1. Do **not** stamp `epd_*` from an OTP path.
 OTP-Demo deep-sleeps after each refresh and wakes with a
 hardware reset (M5IOE1 `EPD_RST`). Software reset only on
-full updates so partials keep RAM. Skip-`MonoFull` trials
-are **abandoned**.
+full updates so partials keep RAM.
 
-## Refresh trials (Lite, 2026-09-01)
+## Observed refresh behavior
 
-Recorded as successes and failures on Lite; C153 refresh behavior is unmeasured.
-Silicon table: [measure.md](measure.md).
+On `C153-Lite`, `GrayFull` produced four levels, `Partial` advanced marks
+from a mono baseline, and `MonoFull` cleared both planes to white.
+White-vs-white `Partial` left residual ink. Copy the new frame to RAM 2
+after each `Partial`.
 
-### Successes
-
-- OTP-Demo state machine in embassy-debug: `GrayFull` /
-  `MonoFull` / `Partial`, deep sleep, HW reset, no `0x32`.
-- `GrayFull` changes glass (4-gray quadrants; Ferris
-  mid-tones when splash used `GrayFull`). Splash is now
-  1-bit line art (`paint_mono_fast`).
-- `Partial` after a **mono** baseline advances marks
-  (`busy_rose=1`).
-- `MonoFull` both planes white: glass went **white**.
-- White-vs-white `Partial` does **not** clear leftover
-  ink (copy the new frame to RAM 2 after each `Partial`).
-- OTP RAM orientation USB-C down: RAM X = physical Y,
-  RAM Y = physical X.
-- Fast A/B on shapes / legend / bluetooth when those cards use
-  `Partial` after a real mono baseline.
-- Leaving gray **must** `MonoFull` before `Partial` —
-  now **measured**, not only OTP-Demo policy.
-
-### Failures
-
-- Panel OTP `epd_text` + datasheet Mode 1: no BUSY rise, no
-  glass change.
-- Bare second Mode 1: `busy=1`, Ferris stuck (with and
-  without GPIO42 chirp). Chirp stays parked.
-- `Partial` immediately after `GrayFull` (no `MonoFull`):
-  flip was **fast**; Ferris stayed **until overdrawn**,
-  not a faint ghost. Official HTML does not name that
-  pair as a destroy-the-panel step. OTP-Demo refuses it
-  (`baseline_ready = false`). **Abandoned.**
-- Staying on `GrayFull` for B/W cards does **not** make
-  refreshes fast (waveform duration, not “using two of
-  four tones”).
-- Right-edge lamp slide: brightness stayed **constant**.
-  Firmware wrote PWM1; G3 mux is PWM0. Targets-card
-  first top-right dot `(400, 80)` sat in the 80 px
-  gutter, so that tap was eaten.
+`Partial` immediately after `GrayFull` left the old image visible until
+overdrawn. A bare second Mode 1 left BUSY asserted. Keep the
+[OTP refresh policy](#what-to-do-this-repo). C153 panel behavior and
+physical ghosting with the ten-partial budget remain open.
 
 ## Orientation
 
@@ -121,14 +88,14 @@ Official tables: 480×800. UserDemo `Hal::init` calls
 FreeInk profile: 800×480. OTP-Demo addresses 800×480 RAM
 (X vertical, Y horizontal in that tree).
 
-**Lite (`C153-Lite`, 2026-09-01), USB-C down:** OTP RAM X is
+**C153-Lite, USB-C down.** OTP RAM X is
 physical Y (0 at the top, 799 toward USB-C). OTP RAM Y is
 physical X (0 left, 479 right). Corner bars: 1 bottom-left,
 2 top-left, 3 bottom-right, 4 top-right. Draw official
 portrait with `otp_ram_to_usb_down`. FT XY from M5GFX
 `getTouchRaw` matched that portrait (dots + midlines;
-[touch.md](touch.md)). `C153` still
-[nyc-canvas-orient](../resources/not-yet-confirmed.md#nyc-canvas-orient).
+[touch.md](touch.md)). `C153` orientation is an
+[open measurement](../resources/not-yet-confirmed.md#nyc-canvas-orient).
 
 ## OTP-Demo sequences (Lite)
 
@@ -139,26 +106,10 @@ not an invented LUT. Mono RAM: **1 = white, 0 = black**.
 increment), window from RAM (0,0). Four-gray still uses
 X-decrement `0x02` and `0xD7`.
 
-**Lite (`C153-Lite`, 2026-09-01)** embassy-debug walk
-(conclusions; silicon table [measure.md](measure.md)):
-
-- `Partial` after a mono baseline advances marks.
-- White-vs-white `Partial` does not clear leftover ink;
-  copy the new frame to RAM 2 after each `Partial`.
-- `Partial` after `GrayFull` without `MonoFull` is
-  **abandoned** (Ferris stayed until overdrawn).
-- `MonoFull` both planes white: glass went **white**.
-- Historical firmware used an eighteen-partial budget with a
-  same-card exemption. The current host-tested policy requires
-  `MonoFull` on the next monochrome update after ten partials,
-  including same-card redraws. This change has no new glass evidence
-  ([nyc-partial-ghost](../resources/not-yet-confirmed.md#nyc-partial-ghost)).
-
 ## IMU-driven UI rotation
 
-embassy-debug opt-in `--features orient` ports the sticky-rs
-page model: draw upright in `PageRotation` page space, map
-into the fixed USB-C-down 480×800 framebuffer via
+The Embassy image's `orient` feature draws upright in `PageRotation` page
+space and maps into the fixed USB-C-down 480×800 framebuffer via
 `page_to_framebuffer`. Face-up / face-down keep the last
 in-plane page. BMI270 axis→pose: Lite USB-C down = −X
 ([sensors.md](sensors.md)).
@@ -213,7 +164,7 @@ full-screen flash).
 Refresh Speed** on both product pages
 ([PaperMono](https://docs.m5stack.com/en/core/PaperMono),
 [PaperMono-Lite](https://docs.m5stack.com/en/core/PaperMono-Lite)).
-Dated **view as markdown** (2026-09-01):
+Product-page source snapshots in
 [official-html/SOURCE.md](../resources/official-html/SOURCE.md).
 Four titles. Both snapshots name laboratory results for
 **PaperMono** under M5GFX modes; times may vary with

@@ -69,7 +69,7 @@ string. UiFlow2 MicroPython defines USB VID `0x303A` and PID
 comm `02/02`, CDC data `0a/00` (one ACM), vendor JTAG `ff/ff/01`. No
 second CDC. No UART0/CH343 USB node. `probe-rs list` on Lite saw
 `EspJtag` `303a:1001` in run mode. Probe serial is MAC-shaped; do not
-commit it. USB run and download mode on `C153` verified 2026-09-05.
+commit it. See the [observed USB IDs](measure.md#usb-and-silicon) for both SKUs.
 
 Prefer a stable by-id node. ACM numbers move. The host user
 needs `dialout` (or equivalent). **`cargo xtask monitor` also

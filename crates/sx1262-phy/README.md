@@ -2,9 +2,9 @@
 
 An SX1262 `no_std` driver with async `SpiDevice`, BUSY input, caller-supplied
 async delay, and lifecycle/antenna-readiness hooks. Uses
-[`lora-phy` and `lora-modulation` at revision `8131a7b8`](https://github.com/lora-rs/lora-rs/tree/8131a7b80178d94b29ef9a5bcf7033d9b43ee034)
-with default and LoRaWAN features disabled. Requires Rust 1.88. Registry
-publication requires a separate package review.
+[`lora-phy` and `lora-modulation`](https://github.com/lora-rs/lora-rs) with
+default and LoRaWAN features disabled. Registry publication requires a
+separate package review.
 Borrowed upstream backends supply modem configuration, frequency, standby,
 FIFO writes, and the IQ workaround. Local commands retain diagnostics,
 PA/OCP selection, calibration caching, managed RX and guarded timed TX.

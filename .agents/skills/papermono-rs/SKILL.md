@@ -18,22 +18,8 @@ wiring, enclosure, and datasheets are
 Read that skill first for pins and rails. Do not mix a stack’s APIs
 into the pin map.
 
-The selected dependency stack and reproducible host checks live in
-[dependencies.md](../../../docs/dependencies.md). Board/chip crates retain
-Rust 1.88. Host tools require 1.95 and both firmware examples use Xtensa
-Rust 1.100. The ESP family includes the approved radio release candidate.
-TrouBLE and Embassy crypto use full commit pins. Dated live results below
-describe earlier firmware.
-
-Host releases and NFC decoding dependencies are listed in the dependency
-guide. Snapshot tests check the SHA-256 and lock contracts. The asset
-encoder's test compares the packed Ferris bitmaps and SVG checksum with
-the committed assets.
-
-GitHub Actions runs the same locked `xtask ci` gate with host Rust 1.100.1
-and Xtensa Rust 1.100.0.0. Dependabot groups updates weekly for Cargo and
-GitHub Actions. See [the workflow](../../../.github/workflows/ci.yml) and
-[verification commands](../../../docs/dependencies.md#reproduce-host-verification).
+See [dependencies and validation](../../../docs/dependencies.md) for the
+software ecosystem by feature and host-only checks.
 
 This repository is **host-verified by default**. Landing xtask source
 is not permission to open a port. Do not open USB-Serial/JTAG unless
@@ -44,7 +30,7 @@ that message. The always-on copy of that gate is the root
 ## How to read this skill
 
 1. **xtask** — [references/xtask.md](references/xtask.md). Command
-   catalog, **tool verification ledger**, USB session lock,
+   catalog, USB session lock,
    `ESPFLASH_PORT`, no Cargo runner. Snapshot how-to:
    [firmware-snapshot-management.md](../../../docs/firmware-snapshot-management.md).
 2. **Rust** — [references/rust.md](references/rust.md). Chip
@@ -101,24 +87,8 @@ survey / SoftAP cards (idle until touch). Sleep
 packed probes. The always-on copy is root `AGENTS.md`
 (**Pack one flash**).
 
-Implemented is not proven. Read the
-[tool verification ledger](references/xtask.md#tool-verification-ledger)
-before assuming a command works on silicon.
-
-**Both SKUs have live factory evidence:** `detect-connected` (run
-and download) and C153 factory backup/partition results are recorded in the
-hardware measurement ledger. Host-tool live verification is mainly Lite:
-`detect-connected` (run and download), `--probe` (`NoReset`), named backup /
-confirm / restore, and `flash-app` (`factory` at `0x10000`; short-press red
-after). `monitor` has also been live-tested on C153 with the current custom
-image; stock is silent and custom images print `simple-debug:`. Silicon facts:
-hardware
-[measure.md](../m5stack-papermono-hardware/references/measure.md).
-C153 USB and partition-table results are recorded in the
-hardware ledger; JEDEC bytes and PSRAM remain unmeasured.
-Official HTML `epd_*` times are PaperMono lab
-reference only
-([display.md](../m5stack-papermono-hardware/references/display.md)).
+Use the [hardware observations](../m5stack-papermono-hardware/references/measure.md)
+for SKU-specific evidence.
 
 A device may be attached for unrelated reasons; ignore it.
 
@@ -193,17 +163,14 @@ synchronization in firmware. Startup and shutdown always confirm antenna
 mode, drive, latch and sampled level; initial pre-TX cadence is one.
 Startup uses the current PaperMono LoRa tutorial's rail-first 200 ms
 wait, 100 ms reset assertion and 200 ms after release, then BUSY readiness.
-Host mocks check the timing. One normal async RX session on C153 was live-tested
-2026-10-02, confirming startup/shutdown readbacks and one controlled packet;
-the delay values, failure recovery, sustained sessions and actual TX power
-remain open in the hardware measurement ledger.
+Host mocks check the timing. For board evidence and its limits, see
+[C153 LoRa observations](../m5stack-papermono-hardware/references/measure.md#lora).
 Twenty or forty needs deliberate configuration and C153 evidence.
 Failures warn on serial, block TX and run cleanup. Session summaries
 report verification counts. Both short and sustained sessions keep
 antenna control high between packet, standby and channel operations.
 C153-Lite outputs stay undriven and pruned builds exclude `sx1262-phy`
-and `lora-phy`. Host verification cannot confirm RF behavior; the single C153
-receive result does not measure radiated TX power.
+and `lora-phy`. Actual RF output requires physical measurement.
 
 Firmware remembers failed or interrupted cleanup across short diagnostic
 wrappers. A later operation must confirm shutdown before starting again.

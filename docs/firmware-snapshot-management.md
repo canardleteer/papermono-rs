@@ -11,8 +11,7 @@ manual. Flag catalog:
 [`.agents/skills/papermono-rs/references/xtask.md`](../.agents/skills/papermono-rs/references/xtask.md).
 
 Do not commit `developer-data/`. Do not print MAC addresses or
-USB serials in issues or chat. A leftover repo-root `backups/` is
-also gitignored; do not use it.
+USB serials in issues or chat. Keep snapshots under `developer-data/`.
 
 ## Honest limit
 
@@ -34,9 +33,9 @@ factory-reset image you can share.
   matches.
 - Official factory demo firmware
   ([M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo))
-  `partitions.csv` matches **Lite stock** at `0x8000`. PIO
-  `default_16MB.csv` is still a different table. `C153` is
-  [hardware measurement ledger](../.agents/skills/m5stack-papermono-hardware/references/measure.md).
+  `partitions.csv` matches the table at `0x8000` on both SKUs.
+  PlatformIO uses a different partition table.
+  [Measured flash geometry](../.agents/skills/m5stack-papermono-hardware/references/measure.md#factory-flash).
 
 ## Two snapshot kinds
 
@@ -105,40 +104,3 @@ Stock factory demo firmware
 is silent. Custom images print `simple-debug:`
 lines. After `flash-app`, short-press red. Do not use
 `monitor --reset` to recapture on Lite.
-
-## Tool verification ledger
-
-Dated live entries below describe earlier releases. The
-[dependency upgrade](dependencies.md) has host-only verification.
-
-Implemented is not proven. Agents: read the same table in
-[xtask.md](../.agents/skills/papermono-rs/references/xtask.md#tool-verification-ledger)
-before a live command.
-
-Status vocabulary: **Host-only tested**, **Live tested**,
-**Implemented, not live-tested**, **Stub**, **Not ported**.
-
-| Command | Status | SKU / date | Note |
-| --- | --- | --- | --- |
-| `ci` | Host-only tested | host / 2026-12-11 | 243 tests per host feature configuration, all 16 Xtensa checks, formatting, Markdown lint, dependency usage and zero audit vulnerabilities |
-| `detect-connected` | Live tested | `C153-Lite` / 2026-08-31 | Run and download: `303a:1001` |
-| `detect-connected --probe` | Live tested | `C153-Lite` / 2026-08-31 | ESP32-S3 v0.2, 40 MHz, 16 MB |
-| `backup-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--name stock-lite`. Do not commit dumps |
-| `confirm-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--capture stock-lite` matched |
-| `restore-factory-firmware` | Live tested | `C153-Lite` / 2026-09-01 | `--yes --capture stock-lite` |
-| `monitor` | Live tested | `C153-Lite` / 2026-09-01; `C153` / 2026-10-02 | C153 custom image produced CDC heartbeat and LoRa RX/control/session records |
-| `monitor --reset` | Live tested | `C153-Lite` / 2026-09-01 | Not a recapture path |
-| `vet-idle-log` | Host-only tested | host / 2026-09-01 | Parser in `papermono-log` |
-| `build-fw` | Host-only tested | host / 2026-12-11 | Both images default/pruned Lite, plus Embassy all features and radio-disabled, linked and packed with espflash 4.7 |
-| `encode-assets` | Host-only tested | host / 2026-12-11 | Temporary-directory harness reproduced both bitmaps and the SVG checksum byte for byte |
-| `flash-app` | Live tested | `C153-Lite` / 2026-09-01 | `factory` at `0x10000`. Short-press red |
-
-`--probe`, `backup-factory-firmware`, confirm `--capture`,
-restore `--capture`, and `flash-app` are **Live tested** on Lite.
-`monitor` is live-tested on Lite and C153. `build-fw` and
-`encode-assets` are host-only.
-Flash size is 16 MB; the live table matches official factory
-demo firmware
-([M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo))
-`partitions.csv`. A Lite result does not confirm `C153`. Do not
-commit `developer-data/` or print dump SHA / unit-id / MAC.

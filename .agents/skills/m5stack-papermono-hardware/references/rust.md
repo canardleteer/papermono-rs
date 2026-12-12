@@ -39,15 +39,8 @@ wiring evidence in [cpp-platformio.md](cpp-platformio.md). Do not
 treat `esp-hal` as the only legal Rust stack. Never a generic
 SSD1677 four-gray LUT. Never GPIO45/46 power latching. Never `bq27xxx`.
 
-## Repository dependency stack
-
-The consuming repository records published releases and approved crypto
-pins in [dependencies.md](../../../../docs/dependencies.md). Board/chip
-crates retain Rust 1.88. Host tools need 1.95 and both examples require
-Xtensa Rust 1.100. The radio feature registers software AES-128 ECB/CMAC,
-P-256 ECDH and one ChaCha12 RNG. Boot seeds it through an enabled HAL
-TRNG and releases the temporary ADC entropy source before wireless startup.
-These are software contracts, not fresh silicon measurements.
+See the [dependency guide](../../../../docs/dependencies.md) for the
+software ecosystems that support these board features.
 
 ## On-unit Wi-Fi and BLE (Lite measured; C153 scan open)
 

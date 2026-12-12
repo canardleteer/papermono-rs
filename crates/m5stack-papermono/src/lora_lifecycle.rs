@@ -2,7 +2,7 @@
 //!
 //! Nets follow the official PaperMono PinMap; reset timing follows the
 //! [M5Stack PaperMono LoRa tutorial](https://docs.m5stack.com/en/arduino/papermono/lora)
-//! `enableLoRaHardware` (reviewed 2026-10-01). Expander readback follows catalog `m5ioe1`,
+//! `enableLoRaHardware`. Expander readback follows catalog `m5ioe1`,
 //! UM V1.4 Table 3 “Register Map” and “GPIO control (IO1–IO14)”.
 
 use crate::addresses;
@@ -12,7 +12,7 @@ use embedded_hal_async::delay::DelayNs;
 use m5stack_papermono_lite::{m5ioe1, m5pm1};
 
 /// Rail-first settling time before asserting SX_NRST (M5Stack LoRa tutorial,
-/// `enableLoRaHardware`, reviewed 2026-10-01). Physical C153 confirmation is open.
+/// `enableLoRaHardware`). Physical C153 confirmation is open.
 pub const RAIL_SETTLE_MS: u32 = 200;
 /// SX_NRST low pulse width from the same official tutorial's reset sequence.
 pub const RESET_HOLD_MS: u32 = 100;

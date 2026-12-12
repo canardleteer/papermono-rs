@@ -63,10 +63,8 @@ conflict; do not flatten it
   / `epd_fastest` as OTP `0x22` bytes (Lite panel test `0xC7`
   never raised BUSY).
 - Send OTP `Partial` after `GrayFull` without `MonoFull`.
-  Lite (2026-09-01) **failure, abandoned:** Ferris stayed
-  until overdrawn; the flip was fast. OTP-Demo refuses it.
-  Official HTML does not name the pair as a
-  destroy-the-panel step.
+  On C153-Lite this sequence left the old image visible until it was
+  overdrawn. OTP-Demo requires a mono baseline.
 - Send a second bare Mode 1 `0x14` (Lite: `busy=1`, glass
   stuck).
 - Run uninterrupted continuous partials.
@@ -158,11 +156,9 @@ Recovery requires successful shutdown followed by startup.
 
 Raw `SetTx` uses the same guard. Default hooks deny TX; permanent-antenna
 permission requires an explicit caller policy. Continuous-carrier and
-infinite-preamble commands are unsupported. One normal async receive session
-on C153 (2026-10-02) confirmed startup/shutdown digital readbacks and one
-controlled packet. Digital readback does not measure TX RF output. Failure
-recovery, sustained operation and timing remain open in the
-[NYC ledger](../resources/not-yet-confirmed.md#nyc-lora-session-recovery).
+infinite-preamble commands are unsupported. Digital readback confirms the
+control net. TX output and failure recovery require separate on-unit checks.
+[Open LoRa measurements](../resources/not-yet-confirmed.md#nyc-lora-session-recovery).
 C153-Lite radio outputs remain undriven.
 
 Chip I/O awaits async SPI and cooperative BUSY polling. Every typed/raw TX
@@ -172,6 +168,5 @@ shutdown/startup recovery. Do not race command futures against cancellation.
 Managed RX rejects CRC/header failures before FIFO access, and timed reception
 or early stop applies the documented RTC cleanup (`sx1262` §15.3.2
 “Workaround”).
-The one-us NSS settling delay and detailed BUSY / timed-RX behavior still need
-C153 measurements. One normal receive path has been live-confirmed; see the
-[measurement ledger](measure.md).
+The one-us NSS settling delay and detailed BUSY and timed-RX behavior require
+C153 measurements. See [LoRa observations](measure.md#lora).

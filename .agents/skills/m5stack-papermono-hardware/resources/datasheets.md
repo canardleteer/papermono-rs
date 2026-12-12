@@ -20,7 +20,7 @@ this skill `resources/` directory.
 timings, strapping, or a datasheet-versus-docs conflict. Search
 extracted markdown rather than loading a whole TRM. The cache
 does not replace the pin map or enclosure. Official product
-pages as **view as markdown** (2026-10-01) are
+page snapshots are
 [official-html/SOURCE.md](official-html/SOURCE.md), not this
 cache.
 
@@ -324,7 +324,7 @@ file appears.
 | --- | --- |
 | Four-gray LUT contents for this panel | No default LUT. Official path is OTP. MCU table stays optional and attributed; record source and license here before adding one |
 | FT6336G coordinate / status encodings | Version 1.0 public sheet has no register map. Do not invent `0x02` / GT911 names |
-| FT6336G 7-bit address in the chip PDF | Not present. Official pin map `0x38`. Lite ACK 2026-09-02. C153 roster also confirmed ([measure.md](../references/measure.md)) |
+| FT6336G 7-bit address in the chip PDF | Not present. Official pin map `0x38`. Both SKUs ACK ([measure.md](../references/measure.md)) |
 | IP2315 register map beyond 8-bit `0xEA`/`0xEB` | Raw read/write from the Chinese extract; do not invent |
 | RX8130CE 7-bit from the Epson extract | Garbled. Schematic / docs `0x32` |
 | M5IOE1 why board `0x4F` vs UM `0x6F`–`0x76` | Official M5IOE1 driver: `0x4F` REV `'W'` (board firmware); UM range REV `'A'`. UserDemo begins at `0x4F` then library fallback `0x6F`. Lite: bare `read` at `0x4F` NAK; official `begin` ACK at board `0x4F` (`ioe_addr=4f`). UM `0x6F` not required on this unit |
