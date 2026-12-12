@@ -7,7 +7,7 @@ use std::env;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use papermono_host::Error;
+use papermono_host::{build_fw, BuildFwArgs, Error, FirmwareImage};
 
 const ESP_TARGET: &str = "xtensa-esp32s3-none-elf";
 
@@ -16,8 +16,8 @@ const ESP_TOOLCHAIN_HINT: &str = "\
 need the esp toolchain (source the script `espup` printed, often \
 `$HOME/export-esp.sh`)";
 
-/// Run the full gate from the repository root. First failure wins.
-pub fn run(repo_root: &Path) -> Result<(), Error> {
+/// Run the full gate and optionally package and validate the release variants.
+pub fn run(repo_root: &Path, release_firmware: bool) -> Result<(), Error> {
     step(repo_root, "cargo", &["fmt", "--check", "--all"])?;
     host_clippy_test(repo_root, &[])?;
     host_clippy_test(repo_root, &["--all-features"])?;
@@ -85,6 +85,32 @@ pub fn run(repo_root: &Path) -> Result<(), Error> {
     require_on_path("cargo-audit", "cargo install cargo-audit")?;
     step(repo_root, "cargo", &["audit"])?;
 
+    if release_firmware {
+        package_release_firmware(repo_root)?;
+    }
+
+    Ok(())
+}
+
+fn package_release_firmware(repo_root: &Path) -> Result<(), Error> {
+    require_on_path("espflash", "cargo install --locked espflash")?;
+    for image in [FirmwareImage::SimpleDebug, FirmwareImage::EmbassyDebug] {
+        for (variant, features) in [("default", vec![]), ("lite", vec!["lite".into()])] {
+            eprintln!("==> release firmware: {} ({variant})", image.package());
+            // build_fw validates the packaged payload before this loop can
+            // replace it with another feature variant of the same package.
+            build_fw(
+                repo_root,
+                &BuildFwArgs {
+                    image,
+                    no_default_features: !features.is_empty(),
+                    features,
+                    all_features: false,
+                    release: true,
+                },
+            )?;
+        }
+    }
     Ok(())
 }
 

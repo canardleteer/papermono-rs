@@ -34,23 +34,21 @@ Host-only (no USB): `detect-connected` without `--probe`, `backup --import`, \
 Use `<COMMAND> --help` for flags.";
 
 const CI_ABOUT: &str = "\
-Host-only CI gate: `cargo fmt --check --all`; host clippy and test on \
-default-members (default features, then `--all-features`); firmware \
-`cargo +esp clippy -p simple-debug-fw` and `-p embassy-debug-fw` \
-(default, `--no-default-features`, then `touch` / `mic` / `panel` / \
-`touch,radio` / `touch,sleep` with `--no-default-features`); then \
-`rumdl check`, \
-`cargo machete`, \
-and `cargo audit`.
+Host-only CI gate for formatting, host Clippy and tests on default-members, \
+the Simple Debug and Embassy Debug Xtensa Clippy matrix, Markdown, dependency \
+usage, and RustSec.
 
-Needs the esp toolchain (`espup`, often `$HOME/export-esp.sh`). Does \
-not open a USB session. Do not pass `--workspace` (Xtensa members).";
+Use the esp toolchain (`espup`, often `$HOME/export-esp.sh`). With \
+`--release-firmware`, also use `espflash` to package and validate both \
+firmware images with default features and with `--no-default-features \
+--features lite`. All checks run without USB.";
 
 const BUILD_FW_ABOUT: &str = "\
 Host-only. `cargo +esp` build (`--profile release-fw`, \
 `xtensa-esp32s3-none-elf`, `-Zbuild-std=core,alloc`) then \
 `espflash save-image --chip esp32s3 --flash-size 16mb`. Output is under \
-`xtensa-esp32s3-none-elf/release-fw/` inside Cargo's target directory.
+`xtensa-esp32s3-none-elf/release-fw/` inside Cargo's target directory. \
+The application image must fit the 15 MiB stock factory partition.
 
 IMAGE is `simple-debug` or `embassy-debug`. `cargo +esp` uses
 `--locked`. Does not open USB.";
@@ -76,11 +74,19 @@ pub enum Command {
     BuildFw(BuildFwCliArgs),
     /// Host-only CI gate (fmt, clippy, test, extra tools)
     #[command(long_about = CI_ABOUT)]
-    Ci,
+    Ci(CiArgs),
     /// Host-only: rasterize SVG line art into 1bpp firmware bitmaps
     EncodeAssets,
     /// Read USB-Serial/JTAG at 115200 (`--reset` does not recapture)
     Monitor(MonitorArgs),
+}
+
+/// Options for the host-only repository gate.
+#[derive(Debug, Args)]
+pub struct CiArgs {
+    /// Link, package, and validate the four release firmware variants.
+    #[arg(long)]
+    pub release_firmware: bool,
 }
 
 /// USB inventory (default) or flasher probe.
@@ -264,7 +270,7 @@ impl Cli {
     pub fn run(self) -> Result<(), Error> {
         let repo = repo_root();
         match self.command {
-            Command::Ci => crate::ci::run(&repo),
+            Command::Ci(args) => crate::ci::run(&repo, args.release_firmware),
             Command::EncodeAssets => crate::encode_assets::run(&repo),
             Command::BuildFw(args) => {
                 let out = build_fw(
@@ -293,7 +299,7 @@ impl Cli {
                 refuse_if_legacy_backups_at_repo_root(&repo)?;
                 let layout = Layout::from_repo_root(repo);
                 match command {
-                    Command::Ci
+                    Command::Ci(_)
                     | Command::BuildFw(_)
                     | Command::VetIdleLog(_)
                     | Command::EncodeAssets => {
@@ -458,13 +464,18 @@ mod tests {
     }
 
     #[test]
-    fn ci_parses() {
+    fn ci_packaging_is_opt_in() {
         use clap::Parser;
 
-        let cli = Cli::try_parse_from(["xtask", "ci"]).expect("ci");
-        match cli.command {
-            super::Command::Ci => {}
-            other => panic!("expected Ci, got {other:?}"),
+        for (args, expected) in [
+            (&["xtask", "ci"][..], false),
+            (&["xtask", "ci", "--release-firmware"][..], true),
+        ] {
+            let cli = Cli::try_parse_from(args).expect("ci");
+            let super::Command::Ci(args) = cli.command else {
+                panic!("expected the ci command");
+            };
+            assert_eq!(args.release_firmware, expected);
         }
     }
 
