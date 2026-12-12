@@ -30,6 +30,11 @@ guide. Snapshot tests check the SHA-256 and lock contracts. The asset
 encoder's test compares the packed Ferris bitmaps and SVG checksum with
 the committed assets.
 
+GitHub Actions runs the same locked `xtask ci` gate with host Rust 1.100.1
+and Xtensa Rust 1.100.0.0. Dependabot groups updates weekly for Cargo and
+GitHub Actions. See [the workflow](../../../.github/workflows/ci.yml) and
+[verification commands](../../../docs/dependencies.md#reproduce-host-verification).
+
 This repository is **host-verified by default**. Landing xtask source
 is not permission to open a port. Do not open USB-Serial/JTAG unless
 the human **explicitly asked to run** a live command on a device in

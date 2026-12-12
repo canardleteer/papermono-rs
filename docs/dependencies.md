@@ -95,13 +95,19 @@ with a maintained parser. See the [upstream manifest](https://github.com/esp-rs/
 
 ## Reproduce host verification
 
-The repository has no GitHub Actions workflow. From the repository root,
-with the Espressif environment loaded and `rumdl`, `cargo-machete` and
-`cargo-audit` installed:
+The [CI workflow](../.github/workflows/ci.yml) runs on Ubuntu 24.04 for
+every pull request, push to `main`, and manual dispatch. It uses Rust
+1.100.1 for host checks and Xtensa Rust 1.100.0.0 for firmware checks.
+[Dependabot](../.github/dependabot.yml) groups weekly Cargo and GitHub
+Actions updates by ecosystem.
+
+To run the same locked gate from the repository root, use host Rust
+1.100.1 and install `rumdl`, `cargo-machete` and `cargo-audit`. Packaging
+the six firmware variants also requires `espflash` 4.7.0.
 
 ```shell
 . "$HOME/export-esp.sh"
-cargo xtask ci
+cargo +1.100.1 run --locked --package xtask -- ci
 cargo xtask build-fw simple-debug
 cargo xtask build-fw simple-debug --no-default-features --features lite
 cargo xtask build-fw embassy-debug
@@ -113,8 +119,9 @@ cargo xtask build-fw embassy-debug --no-default-features \
 
 `ci` runs formatting, host Clippy/tests with default and all features,
 16 firmware Clippy configurations, Markdown lint, dependency usage and
-RustSec audit. Firmware packaging links crypto registrations as well as
-checking source APIs. The host crypto harness compiles the exact firmware
+RustSec audit. Run `actionlint .github/workflows/ci.yml` to check workflow
+changes. Firmware packaging links crypto registrations as well as checking
+source APIs. The host crypto harness compiles the exact firmware
 glue and exercises uninitialized failure, seeded RNG output, AES/CMAC
 vectors and P-256 agreement. LoRa tests exercise the SPI bytes for all eight
 spreading factors, ten bandwidths and four coding rates. They also cover
@@ -147,6 +154,33 @@ policy still need appropriate physical verification per SKU. The upgrade
 does not close those measurements.
 
 ## Verification record
+
+### 2026-12-11 dependency and CI refresh
+
+Host Rust 1.100.1 and Xtensa Rust 1.100.0.0 passed the locked `xtask ci`
+gate, including all 16 firmware configurations and 243 tests in each host
+feature configuration. The Rust 1.88 board checks, 76 Rust 1.95 host tests,
+and `actionlint` also passed. RustSec database revision `9af89d8d` reported
+zero vulnerabilities and the one ESP build dependency warning above.
+
+All six images linked and packaged with espflash 4.7.0.
+
+| Image | Features | Payload bytes |
+| --- | --- | ---: |
+| simple-debug | Default | 90,240 |
+| simple-debug | Pruned `lite` | 90,240 |
+| embassy-debug | Default | 1,102,752 |
+| embassy-debug | Pruned `lite` | 1,000,272 |
+| embassy-debug | All | 1,115,520 |
+| embassy-debug | `touch,panel,orient`, no defaults | 165,744 |
+
+Each radio-enabled Embassy ELF contains the AES-128 ECB and CMAC drivers,
+P-256 ECDH and one RNG registration. The simple and radio-disabled ELFs
+omit those registrations. The radio-disabled dependency tree omits TrouBLE
+and its crypto dependencies. The host BLE crypto, LoRa SPI/recovery and
+Ferris bitmap and checksum tests passed.
+
+### 2026-11-01 dependency refresh
 
 Host-only verification on 2026-11-01 used host Rust 1.99.1 and Espressif
 Rust 1.97.0.0. `cargo xtask ci` passed all 16 firmware configurations and

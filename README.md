@@ -19,6 +19,8 @@ not default-members.
 Board/chip crates require Rust 1.88. Host tools require 1.95. Both firmware
 images require Xtensa Rust 1.100. The [dependency stack](docs/dependencies.md)
 records releases, revision pins, and host verification commands.
+The [CI workflow](.github/workflows/ci.yml) runs the host and Xtensa gate on
+every pull request and push to `main`.
 
 - Host tools are: `cargo xtask` over `host/papermono-host`.
 - **Read [docs/SAFETY.md](docs/SAFETY.md) before flashing or
