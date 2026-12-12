@@ -15,6 +15,11 @@ same-card redraws. No `esp-hal`. No LUT. No NFC. No
 LoRa. Hardware skill `touch.md` / `display.md` /
 `sensors.md`.
 
+`display::set_gray_page` writes page pixels into the USB-down
+planes. `display::panel::OtpPanel` checks plane sizes and owns
+OTP row packing, BUSY completion, and baseline recovery. Host
+fixtures check bytes through the production path for all four rotations.
+
 Firmware maps `pins::*` onto HAL pins in one place. Do not init NFC or
 LoRa from an image that depends only on this crate. Leftover pads:
 hardware skill `nyc-lite-nfc-pads` / `nyc-lite-lora-pads`. SKU split
