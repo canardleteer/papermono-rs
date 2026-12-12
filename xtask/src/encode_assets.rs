@@ -6,7 +6,7 @@ use std::path::Path;
 use image::{imageops, GrayImage, Luma};
 use papermono_host::Error;
 use resvg::tiny_skia::{Color, Pixmap, Transform};
-use resvg::usvg::{Options, Tree};
+use resvg::usvg::{Options, Resolvers, Tree};
 
 const WIDTH: u32 = 360;
 const HEIGHT: u32 = 240;
@@ -50,7 +50,7 @@ pub fn run(repo_root: &Path) -> Result<(), Error> {
         .map_err(|e| Error::Device(format!("failed to read {}: {e}", svg_path.display())))?;
 
     let opt = Options::default();
-    let tree = Tree::from_data(&svg_bytes, &opt)
+    let tree = Tree::from_data(&svg_bytes, &opt, &Resolvers::default())
         .map_err(|e| Error::Device(format!("failed to parse SVG: {e}")))?;
 
     // Rasterize at 300 DPI equivalent (300 / 96 = 3.125 scale factor).

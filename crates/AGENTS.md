@@ -15,6 +15,9 @@ only). Rules: [docs/API-RULES.md](../docs/API-RULES.md).
 | `m5stack-papermono-lite/` | `C153-Lite` | Shared pin map (both SKUs) + `BoardModel` enum and profile |
 | `m5stack-papermono/` | `C153` | Re-exports Lite; adds NFC + LoRa |
 
+`st25r3916` uses `ctap-types` 0.6 and `cbor-smol` 0.5 with `heapless` 0.9.4
+for bounded smart-card decoding on Rust 1.88.
+
 `sx1262-phy/` is the generic SX1262 wrapper around published `lora-phy` 3.0.1
 and `lora-modulation` 0.1.5. Board-neutral hooks receive borrowed context.
 Default hooks deny TX; raw `SetTx` requires the same session guard.

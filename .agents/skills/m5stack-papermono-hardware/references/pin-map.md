@@ -158,6 +158,10 @@ those nets as extra GPIO until
 [nyc-lite-lora-pads](../resources/not-yet-confirmed.md#nyc-lite-lora-pads)
 close.
 
+The C153 NFC driver decodes smart-card responses in `st25r3916` using
+`ctap-types`, `cbor-smol` and bounded `heapless` buffers. The firmware uses
+the ST25R3916 identity on system I2C for SKU detection.
+
 ## Shared panel policy
 
 Shared panel policy lives in `m5stack-papermono-lite::display`:
