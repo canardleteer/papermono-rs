@@ -47,6 +47,77 @@ matched the captured image on both SKUs, including after a restore on
 | Wi-Fi and BLE | C153-Lite | Listen-only scan counts, DisplayOnly passkey pairing, and WPA2 association with DHCP and JSON HTTP were observed with a diagnostic image. RF output and behavior with the configured Wi-Fi ceiling remain open. |
 | Unpopulated radio inputs | C153-Lite | GPIO5/6/21 sampled low as inputs without pulls. Pad routing remains open. See [pin map](pin-map.md). |
 
+## C153 Embassy bench
+
+One USB-connected `C153` ran Embassy Debug at `1577a02` with
+`PAPERMONO_BENCH=1`, CPU retention support, BLE modem sleep, and Wi-Fi
+fast-path flash placement. A fresh 16 MiB snapshot preceded a verified
+factory-partition write. The guarded watchdog restart was requested and
+the expected app revision appeared on CDC with `reset=chip_power_on`,
+an 80 MHz CPU, and a 40 MHz crystal.
+
+The system I2C roster reported ACK at `0x32`, `0x38`, `0x4F`, `0x50`,
+`0x68`, and `0x6E`. It reported NAK at `0x6F` and at isolated IP2315
+`0x75`. RX8130CE returned `FLAG=0x26` and BMI270 returned
+`CHIP_ID=0x24`. The M5PM1 PWM0 readback matched duty 1024, zero during
+sleep, and 1024 restored. The expander sampled `EPD_VDD_ENABLE` high at
+each read. With the regular UI idle, CDC showed `boot=1 pmic_irq=0 tp=1
+ioe=1 busy=0` and low LoRa and NFC IRQ inputs.
+
+| Paint | OTP mode | Completed GPIO18 BUSY pulses | Elapsed |
+| --- | --- | ---: | ---: |
+| Splash | `MonoFull` | 2 | 5,813 ms |
+| Shapes | `Partial` | 1 | 2,020 ms |
+| Tones | `GrayFull` | 1 | 5,285 ms |
+| Sleep notice | `MonoFull` | 2 | 5,784 ms |
+
+The ESP32-S3 RTC timer woke all ten 250 ms light sleeps before Wi-Fi and
+BLE started. Deadline overshoot across five trials was 678–793 µs
+before CPU retention installation and 1,157–1,186 µs after installation.
+CDC reconnected and replayed all ten results. The trials used the
+sleep notice and lamp sequence with USB attached.
+
+The initial SX1262 discovery emitted `reason=chip` and confirmed
+shutdown. The subsequent passive receive returned without a packet in
+5,589 ms including startup and shutdown. One US915 sweep completed in
+2,861 ms. Both sessions confirmed shutdown and sampled GPIO21 high
+while parked. GPIO4 was high with interrupt listening and pending
+state clear after each session. The isolated guard cancellation armed
+GPIO4 and left it high with listening and pending state clear.
+
+The passive Wi-Fi survey returned 17 APs in 4,069 ms. The spare USB
+Wi-Fi adapter associated in 2.818 s and obtained a DHCP lease 5.628 s
+after activation. The wired default route stayed in place.
+BlueZ on `hci0` used the fresh CDC passkey and paired in 6.666 s.
+It read the encrypted token, disconnected, and reconnected in
+1.250 s. The token read succeeded again after reconnect.
+
+With BLE advertising, 20 of 20 HTTP requests succeeded. With the
+encrypted BLE link active, 18 of 20 succeeded and two TCP connections
+were refused. The JSON request counter matched CDC for every successful
+response. Percentiles use successful requests with nearest-rank
+selection and a 125 ms pause after each request.
+
+| SoftAP HTTP | Successful requests | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Before BLE connected | 20/20 | 49.332 ms | 261.412 ms |
+| With BLE connected | 18/20 | 32.691 ms | 208.721 ms |
+
+The three-minute SoftAP window returned to station mode in 180.098 s
+including shutdown, with 38 requests reported on CDC. The splash paint
+completed and nine heartbeats followed over 8.008 s. The temporary
+Wi-Fi profile and BLE bond were removed and both host adapters were
+restored.
+
+The host-only placement comparison used the same bench profile and
+features. Flash placement reduced `.rwtext.wifi` from 51,356 to
+27,052 bytes. The application binaries were 1,127,152 bytes with RAM
+placement and 1,126,304 bytes with flash placement. The board ran
+the flash-placement image.
+
+Button gestures, glass appearance and ghosting, RF output, and
+battery current remain open for an attended check.
+
 ## LoRa
 
 On `C153`, the SX1262 responds in RC standby. A normal async receive session

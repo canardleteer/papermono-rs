@@ -97,6 +97,8 @@ requires `bench`, `PAPERMONO_BENCH=1` at build time, and detected `C153`.
 It reports OTP paints and RTC wake timing, passive LoRa receive and sweep,
 GPIO4 cleanup, a passive Wi-Fi survey, and a bounded SoftAP and BLE pairing
 window. Its measurements replay on CDC after USB reconnects within the boot.
+The [C153 bench observations](../m5stack-papermono-hardware/references/measure.md#c153-embassy-bench)
+record the guarded boot, RTC timing, and Wi-Fi and BLE coexistence.
 
 Use the [hardware observations](../m5stack-papermono-hardware/references/measure.md)
 for SKU-specific evidence.

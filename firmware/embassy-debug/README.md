@@ -185,8 +185,8 @@ Use the same button gestures with `sleep-cpu-powerdown`. The
 events. Wi-Fi flash placement is a separate HAL build setting that frees
 internal RAM. Build the variant for your board using the
 [Embassy build settings](../../docs/dependencies.md#optional-embassy-build-settings).
-See the [hardware observations](../../.agents/skills/m5stack-papermono-hardware/references/measure.md)
-for results and their test conditions.
+See the [C153 bench observations](../../.agents/skills/m5stack-papermono-hardware/references/measure.md#c153-embassy-bench)
+for the measured results and their test conditions.
 
 ## C153 unattended bench
 
