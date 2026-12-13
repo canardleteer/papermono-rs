@@ -339,7 +339,7 @@ use embassy_sync::blocking_mutex::CriticalSectionMutex;
 #[cfg(feature = "radio")]
 use embassy_sync::channel::Channel;
 #[cfg(feature = "radio")]
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 #[cfg(feature = "radio")]
 use embedded_io_async::Write as AsyncWrite;
 #[cfg(feature = "radio")]
@@ -589,8 +589,12 @@ struct PairService {
 }
 
 /// Maximum duration in seconds to wait for a Wi-Fi scan result before timing out.
-#[cfg(feature = "radio")]
+#[cfg(feature = "bench")]
 const WIFI_TIMEOUT_S: u64 = 20;
+
+/// Maximum time to serve the existing WPA2 hotspot during the bench run.
+#[cfg(feature = "bench")]
+const BENCH_HOTSPOT_DURATION: Duration = Duration::from_secs(180);
 
 /// Maximum number of discovered access points to buffer during a Wi-Fi scan.
 #[cfg(feature = "radio")]
@@ -816,7 +820,12 @@ pub async fn ble_run(bt: BT<'static>) {
     // the controller starts, independently of the UI's Button A sleep mode.
     let config =
         esp_radio::ble::Config::default().with_modem_sleep(cfg!(feature = "ble-modem-sleep"));
-    let Ok(connector) = BleConnector::new(bt, config) else {
+    let connector = BleConnector::new(bt, config);
+    #[cfg(feature = "bench")]
+    if crate::bench::enabled() {
+        crate::bench::ble_initialized(connector.is_ok());
+    }
+    let Ok(connector) = connector else {
         return;
     };
     let ble_controller: ExternalController<_, 10> = ExternalController::new(connector);
@@ -1186,6 +1195,115 @@ pub async fn http_task(stack: Stack<'static>) {
     }
 }
 
+/// Track association and disconnection while serving the existing WPA2 AP.
+/// Return on a control command so the manager can stop the AP before changing modes.
+#[cfg(feature = "radio")]
+async fn wait_hotspot_command(controller: &mut WifiController<'_>) -> WifiCommand {
+    loop {
+        let (event, clients) = match select(
+            controller.wait_for_access_point_connected_event_async(),
+            WIFI_CMD.receive(),
+        )
+        .await
+        {
+            Either::First(Ok(esp_radio::wifi::ap::EventInfo::Connected(_))) => {
+                ("connected", AP_CLIENTS.fetch_add(1, Ordering::Relaxed) + 1)
+            }
+            Either::First(Ok(esp_radio::wifi::ap::EventInfo::Disconnected(_))) => (
+                "disconnected",
+                AP_CLIENTS
+                    .update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+                        val.saturating_sub(1)
+                    })
+                    .saturating_sub(1),
+            ),
+            Either::First(Err(_)) => {
+                Timer::after(Duration::from_millis(500)).await;
+                continue;
+            }
+            Either::Second(cmd) => return cmd,
+        };
+        let mut buf = [0u8; 48];
+        let mut writer = BufWriter::new(&mut buf);
+        let _ = write!(writer, "client={event} count={clients}");
+        cdc::wifi_ap(writer.as_str());
+        WIFI_STATE_REV.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// Start the existing WPA2 hotspot and stop it on a command or an optional
+/// deadline. Always restore station mode before handing back the controller.
+#[cfg(feature = "radio")]
+async fn serve_hotspot(
+    controller: &mut WifiController<'_>,
+    duration: Option<Duration>,
+) -> Result<WifiCommand, WifiError> {
+    set_hotspot_state(HotspotState::Starting);
+    let ap_cfg = Config::AccessPoint(
+        AccessPointConfig::default()
+            .with_ssid(AP_SSID.try_into().unwrap())
+            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
+                AP_PASSWORD.try_into().unwrap(),
+            )),
+    );
+    // The blob starts the AP during the mode change. Confirm the RF ceiling
+    // before starting DHCP and HTTP or announcing that the AP is ready.
+    if configure_wifi(controller, &ap_cfg).is_err() {
+        cdc::wifi_ap("state=starting reason=hotspot_configuration");
+        let restored = restore_station(controller);
+        #[cfg(feature = "bench")]
+        if duration.is_some() {
+            crate::bench::finish("hotspot_configuration", 0, 0);
+        }
+        return restored.map(|()| WifiCommand::StopHotspot);
+    }
+
+    let started = Instant::now();
+    #[cfg(feature = "bench")]
+    let first_request = HTTP_REQUESTS.load(Ordering::Relaxed);
+    AP_CLIENTS.store(0, Ordering::Relaxed);
+    set_hotspot_state(HotspotState::Active);
+    cdc::wifi_ap("state=active ssid=PaperMono-AP pass=mono2026 ip=192.168.4.1");
+    #[cfg(feature = "bench")]
+    if let Some(duration) = duration {
+        crate::bench::record(format_args!(
+            "phase=hotspot state=active limit_ms={}",
+            duration.as_millis()
+        ));
+    }
+
+    let cmd = if let Some(duration) = duration {
+        match select(
+            Timer::at(started + duration),
+            wait_hotspot_command(controller),
+        )
+        .await
+        {
+            Either::First(()) => WifiCommand::StopHotspot,
+            Either::Second(cmd) => cmd,
+        }
+    } else {
+        wait_hotspot_command(controller).await
+    };
+    let restored = restore_station(controller);
+    #[cfg(feature = "bench")]
+    if duration.is_some() {
+        let requests = HTTP_REQUESTS
+            .load(Ordering::Relaxed)
+            .wrapping_sub(first_request);
+        crate::bench::finish(
+            if restored.is_ok() {
+                "ok"
+            } else {
+                "station_configuration"
+            },
+            started.elapsed().as_millis(),
+            requests,
+        );
+    }
+    restored.map(|()| cmd)
+}
+
 /// Owns the ESP32-S3 Wi-Fi controller. Runs passive scans in station mode or
 /// serves a capped WPA2 hotspot. A failed mode change must recover station
 /// mode before accepting another command. If recovery fails, the task drops
@@ -1200,11 +1318,43 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
         .with_scan_type(ScanTypeConfig::Passive(
             esp_hal::time::Duration::from_millis(WIFI_PASSIVE_MS),
         ));
-    if let Ok(aps) = controller.scan_async(&scan_cfg).await {
+    let survey = controller.scan_async(&scan_cfg);
+    #[cfg(feature = "bench")]
+    let bench_enabled = crate::bench::enabled();
+    #[cfg(feature = "bench")]
+    let surveyed = if bench_enabled {
+        let started = Instant::now();
+        let result = embassy_time::with_timeout(Duration::from_secs(WIFI_TIMEOUT_S), survey).await;
+        let (status, count) = match &result {
+            Ok(Ok(aps)) => ("ok", aps.len()),
+            Ok(Err(_)) => ("driver_error", 0),
+            Err(_) => ("timeout", 0),
+        };
+        crate::bench::record(format_args!(
+            "phase=wifi_survey result={status} aps={count} elapsed_ms={}",
+            started.elapsed().as_millis()
+        ));
+        result.ok()
+    } else {
+        Some(survey.await)
+    };
+    #[cfg(not(feature = "bench"))]
+    let surveyed = Some(survey.await);
+
+    if let Some(Ok(aps)) = surveyed {
         process_survey_results(&aps);
         set_wifi_mode(WifiMode::SurveyComplete);
     } else {
         set_wifi_mode(WifiMode::Idle);
+    }
+
+    #[cfg(feature = "bench")]
+    if bench_enabled {
+        set_wifi_mode(WifiMode::Hotspot);
+        let Ok(cmd) = serve_hotspot(&mut controller, Some(BENCH_HOTSPOT_DURATION)).await else {
+            return;
+        };
+        handle_command(cmd);
     }
 
     loop {
@@ -1244,67 +1394,9 @@ pub async fn wifi_manager_task(mut controller: WifiController<'static>) {
                 set_wifi_mode(WifiMode::SurveyComplete);
             }
             WifiMode::Hotspot => {
-                set_hotspot_state(HotspotState::Starting);
-                let ap_cfg = Config::AccessPoint(
-                    AccessPointConfig::default()
-                        .with_ssid(AP_SSID.try_into().unwrap())
-                        .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
-                            AP_PASSWORD.try_into().unwrap(),
-                        )),
-                );
-                // The blob starts the AP during the mode change. Immediately
-                // apply the ceiling before waking the servers or publishing
-                // the active state to the display and CDC.
-                if configure_wifi(&mut controller, &ap_cfg).is_err() {
-                    cdc::wifi_ap("state=starting reason=hotspot_configuration");
-                    if restore_station(&mut controller).is_err() {
-                        return;
-                    }
-                    set_wifi_mode(WifiMode::Idle);
-                    continue;
-                }
-                AP_CLIENTS.store(0, Ordering::Relaxed);
-                set_hotspot_state(HotspotState::Active);
-                cdc::wifi_ap("state=active ssid=PaperMono-AP pass=mono2026 ip=192.168.4.1");
-
-                let cmd = loop {
-                    match select(
-                        controller.wait_for_access_point_connected_event_async(),
-                        WIFI_CMD.receive(),
-                    )
-                    .await
-                    {
-                        Either::First(Ok(event)) => match event {
-                            esp_radio::wifi::ap::EventInfo::Connected(_) => {
-                                let c = AP_CLIENTS.fetch_add(1, Ordering::Relaxed) + 1;
-                                let mut buf = [0u8; 48];
-                                let mut w = BufWriter::new(&mut buf);
-                                let _ = write!(w, "client=connected count={c}");
-                                cdc::wifi_ap(w.as_str());
-                                WIFI_STATE_REV.fetch_add(1, Ordering::Release);
-                            }
-                            esp_radio::wifi::ap::EventInfo::Disconnected(_) => {
-                                let c = AP_CLIENTS
-                                    .update(Ordering::Relaxed, Ordering::Relaxed, |val| {
-                                        val.saturating_sub(1)
-                                    })
-                                    .saturating_sub(1);
-                                let mut buf = [0u8; 48];
-                                let mut w = BufWriter::new(&mut buf);
-                                let _ = write!(w, "client=disconnected count={c}");
-                                cdc::wifi_ap(w.as_str());
-                                WIFI_STATE_REV.fetch_add(1, Ordering::Release);
-                            }
-                        },
-                        Either::First(Err(_)) => {
-                            Timer::after(Duration::from_millis(500)).await;
-                        }
-                        Either::Second(cmd) => break cmd,
-                    }
-                };
-                if restore_station(&mut controller).is_err() {
+                let Ok(cmd) = serve_hotspot(&mut controller, None).await else {
                     return;
-                }
+                };
                 handle_command(cmd);
             }
         }
@@ -1323,6 +1415,10 @@ pub fn init_wifi(wifi: WIFI<'static>, spawner: Spawner) {
         wifi,
         ControllerConfig::default().with_initial_config(Config::Station(StationConfig::default())),
     ) else {
+        #[cfg(feature = "bench")]
+        if crate::bench::enabled() {
+            crate::bench::finish("wifi_init", 0, 0);
+        }
         return;
     };
     if controller
@@ -1330,6 +1426,10 @@ pub fn init_wifi(wifi: WIFI<'static>, spawner: Spawner) {
         .is_err()
     {
         cdc::wifi_ap("state=stopped reason=power_limit");
+        #[cfg(feature = "bench")]
+        if crate::bench::enabled() {
+            crate::bench::finish("wifi_power_limit", 0, 0);
+        }
         return;
     }
     let wifi_ap_device = Interface::access_point();

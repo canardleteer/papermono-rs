@@ -39,12 +39,19 @@ Landing image: **`c153` + `touch` + `panel` + `sleep` + `radio` + `orient`**
 | `sleep` | on | Button A hold 2 s to sleep, 1 s A/B hold to wake |
 | `sleep-cpu-powerdown` | off | CPU retention for Button A light sleep. Includes `sleep`. |
 | `ble-modem-sleep` | off | Modem sleep in the BLE controller. Includes `radio`. |
+| `bench` | off | C153 unattended diagnostics, gated by `PAPERMONO_BENCH=1` at build time and hardware detection at boot. Includes `sleep-cpu-powerdown` and `radio`. |
 | `orient` | on | BMI270 page rotation |
 | `lite` | off | Minimal-footprint profile: prunes C153 driver crates at compile time |
 
 `mic`, `panel`, `sleep`, `orient`, and `radio` depend on `touch`.
 `sleep` and `orient` depend on `panel`. SoftAP serves battery and lamp
 telemetry from the system I2C bus.
+
+The [C153 bench](README.md#c153-unattended-bench) runs the panel and RTC
+checks before initializing Wi-Fi or BLE. If the panel setup or the sleep
+notice fails, report the RTC trials as blocked and run the radio checks.
+Await LoRa shutdown before testing the GPIO4 guard in isolation. Keep the
+cached CDC results free of passkeys, network addresses, and packet payloads.
 
 ```shell
 cargo xtask build-fw embassy-debug

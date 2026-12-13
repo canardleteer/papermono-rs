@@ -76,6 +76,7 @@ fn check_ferris_asset() {
 
 /// Emits git provenance and validates the cached Ferris asset without device I/O.
 fn main() {
+    println!("cargo:rerun-if-env-changed=PAPERMONO_BENCH");
     emit_git_env("EMBASSY_DEBUG_GIT", "EMBASSY_DEBUG_GIT_DIRTY");
     check_ferris_asset();
 }

@@ -31,6 +31,7 @@ pub use build_fw::{build_fw, BuildFwArgs, BuildFwOutput, FirmwareImage};
 pub use confirm::DivergenceReport;
 pub use device::{DeviceIo, RealDevice};
 pub use error::Error;
+pub use flash_app::{AppBoot, FlashAppOptions};
 pub use identity::OFFICIAL_FLASH_SIZE;
 pub use layout::{load_manifest, refuse_if_legacy_backups_at_repo_root, Layout};
 pub use learn_uart::{vet_idle_log, VetIdleLogArgs};
@@ -113,9 +114,31 @@ pub fn flash_app(
     capture: Option<&str>,
     force: bool,
 ) -> Result<(), Error> {
+    flash_app_with_options(
+        layout,
+        port,
+        image,
+        FlashAppOptions {
+            yes,
+            capture,
+            force,
+            boot: false,
+        },
+    )
+    .map(|_| ())
+}
+
+/// Write a custom app with snapshot validation and an optional guarded restart.
+/// The USB session lock covers validation, the verified write, and the restart.
+pub fn flash_app_with_options(
+    layout: &Layout,
+    port: Option<String>,
+    image: &Path,
+    options: FlashAppOptions<'_>,
+) -> Result<AppBoot, Error> {
     let port = detect::resolve_papermono_port(port)?;
     let _uart = uart_lock::try_acquire(&port, "flash-app")?;
-    flash_app::flash_app(&RealDevice, layout, &port, image, yes, capture, force)
+    flash_app::flash_app_with_options(&RealDevice, layout, &port, image, options)
 }
 
 /// Copy USB-Serial/JTAG to stdout (and optionally a file).

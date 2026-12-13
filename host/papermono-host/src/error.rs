@@ -115,6 +115,8 @@ pub enum Error {
     Import(String),
     /// The `espflash` library or USB/UART sample failed.
     Device(String),
+    /// The factory image verified but the requested watchdog restart failed.
+    AppWrittenBootFailed(String),
 }
 
 impl fmt::Display for Error {
@@ -248,6 +250,10 @@ impl fmt::Display for Error {
             ),
             Self::Import(reason) => write!(f, "import: {reason}"),
             Self::Device(reason) => write!(f, "{reason}"),
+            Self::AppWrittenBootFailed(reason) => write!(
+                f,
+                "flash-app factory write verified. Watchdog restart failed: {reason}\nShort-press the red power button to boot the written image."
+            ),
         }
     }
 }

@@ -41,9 +41,9 @@
 
 use embassy_futures::select::{select, Either};
 use embassy_time::{Duration, Instant, Timer};
-use esp_hal::gpio::Input;
 #[cfg(feature = "sleep")]
 use esp_hal::gpio::{Event, WakeupConfig};
+use esp_hal::gpio::{Flex, Input};
 use esp_hal::rtc_cntl::sleep::LowPower;
 #[cfg(feature = "sleep")]
 use esp_hal::rtc_cntl::sleep::RtcSleepConfig;
@@ -65,7 +65,7 @@ use crate::timing::PeriodicDeadline;
 use crate::touch_bus::{self, LampSlide, VolumeSlide};
 
 /// Framebuffer container holding dual 1bpp planes for 4-gray rendering.
-struct Planes {
+pub(crate) struct Planes {
     bw: [u8; display::PLANE_BYTES],
     red: [u8; display::PLANE_BYTES],
 }
@@ -75,6 +75,11 @@ static PLANES: ConstStaticCell<Planes> = ConstStaticCell::new(Planes {
     bw: [0u8; display::PLANE_BYTES],
     red: [0u8; display::PLANE_BYTES],
 });
+
+/// Lend the static panel framebuffers to startup, then to the sole UI worker.
+pub(crate) fn take_planes() -> &'static mut Planes {
+    PLANES.take()
+}
 
 /// Navigation intent decoded from button presses or auto-refresh timer.
 enum Nav {
@@ -118,17 +123,17 @@ const BUTTON_HOLD_SLEEP_MS: u32 = 2_000;
 #[embassy_executor::task]
 pub async fn run(
     mut i2c: SysI2c,
-    mut panel: Panel,
+    display: (Panel, &'static mut Planes),
     #[allow(unused_mut)] mut btn_a: Input<'static>,
     #[allow(unused_mut)] mut btn_b: Input<'static>,
-    #[allow(unused_mut)] mut tp: Input<'static>,
+    mut tp: Flex<'static>,
     busy: Input<'static>,
     mut lpwr: LowPower<'static>,
 ) {
     #[cfg(not(feature = "sleep"))]
     let _ = &mut lpwr;
 
-    let planes = PLANES.take();
+    let (mut panel, planes) = display;
     let has_radios = crate::board::model().has_radios();
     let mut scene = Scene::Splash;
     if !has_radios && scene.is_c153_only() {
@@ -163,6 +168,29 @@ pub async fn run(
             } else {
                 cdc::imu("none", sample.x, sample.y, sample.z);
             }
+        }
+    }
+
+    #[cfg(feature = "bench")]
+    {
+        // Show live pairing status and the generated passkey during the
+        // bounded co-existence check. All paints use the same OTP budget.
+        let mut painted_rev = None;
+        while crate::bench::active() {
+            let rev = crate::radio::state_rev();
+            if painted_rev != Some(rev) {
+                let _ = paint(
+                    &mut i2c,
+                    &mut panel,
+                    &busy,
+                    Scene::Bluetooth,
+                    planes,
+                    rotation,
+                )
+                .await;
+                painted_rev = Some(rev);
+            }
+            Timer::after(Duration::from_millis(NAV_POLL_MS.into())).await;
         }
     }
 
@@ -438,7 +466,7 @@ async fn wait_nav(
     planes: &mut Planes,
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    tp: &mut Input<'static>,
+    tp: &mut Flex<'static>,
     lamp: &mut LampSlide,
     vol: &mut VolumeSlide,
     mut ctx: NavContext,
@@ -768,7 +796,8 @@ async fn wait_nav(
                         let touch_irq = crate::lora::arm_touch_stop(tp);
 
                         // Run continuous scan sweeps across the 104 channels:
-                        while crate::lora::run_scan_sweep(i2c, btn_a, btn_b, &touch_irq).await {
+                        while crate::lora::run_scan_sweep(i2c, btn_a, btn_b, &touch_irq, true).await
+                        {
                             draw::render(
                                 ctx.scene,
                                 &mut planes.bw,
@@ -866,7 +895,7 @@ async fn wait_nav(
 /// owned by the HAL for the rest of the boot. If the HAL rejects it, report
 /// the error on CDC and return the driver for ordinary Button A light sleep.
 #[cfg(feature = "sleep-cpu-powerdown")]
-pub(crate) fn install_cpu_retention(mut lpwr: LowPower<'static>) -> LowPower<'static> {
+pub(crate) fn install_cpu_retention(lpwr: &mut LowPower<'static>) -> bool {
     use esp_hal::rtc_cntl::CpuRetentionStorage;
 
     /// Storage reachable by the ESP32-S3's CPU retention DMA during light sleep.
@@ -878,8 +907,87 @@ pub(crate) fn install_cpu_retention(mut lpwr: LowPower<'static>) -> LowPower<'st
             "{}: sleep_cpu_retention error={error}",
             papermono_log::LOG_PREFIX
         );
+        return false;
     }
-    lpwr
+    true
+}
+
+/// Exercise the normal gray and monochrome paint paths before entering the
+/// same sleep notice and lamp sequence as the Button A interaction.
+/// The RTC bench is blocked if the sleep notice cannot complete on GPIO18.
+#[cfg(feature = "bench")]
+pub(crate) async fn bench_panel(
+    i2c: &mut SysI2c,
+    panel: &mut Panel,
+    busy: &Input<'static>,
+    lpwr: &mut LowPower<'static>,
+    planes: &mut Planes,
+) {
+    use crate::bench;
+
+    let rotation = PageRotation::Portrait0;
+    for scene in [Scene::Splash, Scene::Shapes, Scene::Tones] {
+        let started = Instant::now();
+        let result = paint(i2c, panel, busy, scene, planes, rotation)
+            .await
+            .map(|_| ());
+        bench::panel_paint(scene.as_str(), started, &result);
+    }
+    let started = Instant::now();
+    let notice = paint_sleep_notice(i2c, panel, busy, planes, rotation).await;
+    bench::panel_paint("sleep_notice", started, &notice);
+    if notice.is_err() {
+        bench::record(format_args!(
+            "phase=sleep result=blocked reason=panel_paint"
+        ));
+        install_cpu_retention(lpwr);
+        return;
+    }
+
+    let saved_duty = dim_for_sleep(i2c);
+    bench::lamp(i2c, "sleep");
+    bench::sleep_trials(lpwr, "off").await;
+    if install_cpu_retention(lpwr) {
+        bench::sleep_trials(lpwr, "installed").await;
+    } else {
+        bench::record(format_args!(
+            "phase=sleep result=blocked reason=retention_install"
+        ));
+    }
+    restore_after_sleep(i2c, saved_duty);
+    bench::lamp(i2c, "restored");
+}
+
+/// Draw the sleep notice with the shared monochrome baseline and BUSY checks.
+#[cfg(feature = "sleep")]
+async fn paint_sleep_notice(
+    i2c: &mut SysI2c,
+    panel: &mut Panel,
+    busy: &Input<'static>,
+    planes: &mut Planes,
+    rotation: PageRotation,
+) -> Result<(), PanelError> {
+    draw::draw_sleeping(&mut planes.bw, &mut planes.red, rotation);
+    panel
+        .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
+        .await
+}
+
+/// Preserve the desired M5PM1 PWM0 duty, then turn off the lamp and red LED.
+#[cfg(feature = "sleep")]
+fn dim_for_sleep(i2c: &mut SysI2c) -> u16 {
+    let saved_duty =
+        touch_bus::last_lamp().unwrap_or(m5stack_papermono_lite::pmic::FRONTLIGHT_DUTY);
+    touch_bus::apply_lamp(i2c, 0);
+    touch_bus::apply_red_led(i2c, false);
+    saved_duty
+}
+
+/// Restore the M5PM1 PWM0 duty and illuminate the red LED after wakeup.
+#[cfg(feature = "sleep")]
+fn restore_after_sleep(i2c: &mut SysI2c, saved_duty: u16) {
+    touch_bus::apply_lamp(i2c, saved_duty);
+    touch_bus::apply_red_led(i2c, true);
 }
 
 /// Transitions the system into light sleep after drawing the sleep screen,
@@ -897,9 +1005,7 @@ async fn enter_sleep(
     rotation: PageRotation,
 ) {
     // 1. Draw and paint the sleep notice to the e-paper panel.
-    draw::draw_sleeping(&mut planes.bw, &mut planes.red, rotation);
-    if panel
-        .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
+    if paint_sleep_notice(i2c, panel, busy, planes, rotation)
         .await
         .is_err()
     {
@@ -913,10 +1019,7 @@ async fn enter_sleep(
     Timer::after(Duration::from_millis(50)).await;
 
     // 3. Save active frontlight duty and turn off frontlight and red LED.
-    let saved_duty =
-        touch_bus::last_lamp().unwrap_or(m5stack_papermono_lite::pmic::FRONTLIGHT_DUTY);
-    touch_bus::apply_lamp(i2c, 0);
-    touch_bus::apply_red_led(i2c, false);
+    let saved_duty = dim_for_sleep(i2c);
 
     // 4. Configure low-power wake paths on Button A (GPIO2) and Button B (GPIO3).
     let config = WakeupConfig::default().with_low_power_path(true);
@@ -972,6 +1075,5 @@ async fn enter_sleep(
     share::BTN_B.store(true, core::sync::atomic::Ordering::Relaxed);
 
     // 7. Restore frontlight duty and red LED.
-    touch_bus::apply_lamp(i2c, saved_duty);
-    touch_bus::apply_red_led(i2c, true);
+    restore_after_sleep(i2c, saved_duty);
 }

@@ -129,11 +129,11 @@ QinHeng `1a86:55d3` is refused. Download is a power-button hold
 | `backup-factory-firmware` | live dump yes; `--import` no | Named capture or `--as-original` under `developer-data/backups/`. Alias `backup-firmware` |
 | `confirm-factory-firmware` | yes | Compare live flash to that unit's original, or `--capture SLUG` |
 | `restore-factory-firmware` | yes | write-bin that unit's original or `--capture` (`--yes`). Never a full-chip erase |
-| `flash-app` | yes | write-bin `--image FILE` into snapshot `factory` only. Needs `--yes`; `--force` bypasses original identity only when all originals match live flash size and agree on factory geometry. Does not compile |
+| `flash-app` | yes | Write and verify `--image FILE` in snapshot `factory`. Needs `--yes`. `--boot` attempts a watchdog restart after verification. `--force` checks live flash size and factory geometry for copied originals |
 | `vet-idle-log` | no | Host-only idle grammar on a `monitor` capture |
 | `build-fw` | no | Build `simple-debug` or `embassy-debug`, package the application, and check it against the 15 MiB stock factory partition |
 | `ci` | no | Run the host and Xtensa checks. Add `--release-firmware` to build and validate the default and `lite` variants of both images |
-| `monitor` | yes | USB-Serial/JTAG listen at 115200 (usbfs). After `flash-app`, short-press red |
+| `monitor` | yes | USB-Serial/JTAG listen at 115200 (usbfs). Short-press red if the board stays in download mode after `flash-app` |
 
 ## SKUs
 

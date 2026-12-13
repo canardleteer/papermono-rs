@@ -18,6 +18,30 @@ pub const FACTORY_LABEL: &str = "factory";
 
 const ELF_MAGIC: [u8; 4] = [0x7f, b'E', b'L', b'F'];
 
+/// Snapshot selection and optional post-write reset for an app flash.
+#[derive(Debug, Default)]
+pub struct FlashAppOptions<'a> {
+    /// Approve writing the factory partition.
+    pub yes: bool,
+    /// Select this named capture in place of the original.
+    pub capture: Option<&'a str>,
+    /// Allow the copied-original identity override.
+    pub force: bool,
+    /// Request a guarded watchdog restart after the write verifies.
+    pub boot: bool,
+}
+
+/// What happened after a verified factory write.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AppBoot {
+    /// Leave the board in download mode.
+    NotRequested,
+    /// An RTC watchdog restart was requested. Confirm the app on CDC.
+    Requested,
+    /// The watchdog guard declined. The red power button can restart the board.
+    Skipped,
+}
+
 /// `write_bin` of `image` at the selected snapshot's `factory` offset.
 ///
 /// Normally the snapshot must match the live unit identity. `force` allows an
@@ -34,19 +58,43 @@ pub fn flash_app<D: DeviceIo>(
     capture: Option<&str>,
     force: bool,
 ) -> Result<(), Error> {
-    if !yes {
+    flash_app_with_options(
+        device,
+        layout,
+        port,
+        image,
+        FlashAppOptions {
+            yes,
+            capture,
+            force,
+            boot: false,
+        },
+    )
+    .map(|_| ())
+}
+
+/// Verify the factory write before attempting the optional watchdog reset.
+/// A reset error explicitly reports that the image was already written.
+pub fn flash_app_with_options<D: DeviceIo>(
+    device: &D,
+    layout: &Layout,
+    port: &str,
+    image: &Path,
+    options: FlashAppOptions<'_>,
+) -> Result<AppBoot, Error> {
+    if !options.yes {
         return Err(Error::FlashNotConfirmed);
     }
-    if force && capture.is_some() {
+    if options.force && options.capture.is_some() {
         return Err(Error::ForceWithCapture);
     }
     let (_, board) = crate::detect::read_live_board(device, port)?;
-    let snapshot = if let Some(slug) = capture {
+    let snapshot = if let Some(slug) = options.capture {
         require_capture_backup(layout, &board.identity, slug)?
     } else {
         match require_original_backup(layout, &board.identity) {
             Ok(snapshot) => snapshot,
-            Err(Error::MissingOriginal | Error::AmbiguousOriginal) if force => {
+            Err(Error::MissingOriginal | Error::AmbiguousOriginal) if options.force => {
                 eprintln!(
                     "flash-app: --force ignores unit identity; originals must match live flash size and agree on factory geometry"
                 );
@@ -75,7 +123,15 @@ pub fn flash_app<D: DeviceIo>(
     }
     let bytes = fs::read(image)?;
     validate_app_image(&bytes, factory.size)?;
-    device.write_bin(port, factory.offset, image)
+    device.write_bin(port, factory.offset, image)?;
+    if !options.boot {
+        return Ok(AppBoot::NotRequested);
+    }
+    match device.boot_written_app(port) {
+        Ok(true) => Ok(AppBoot::Requested),
+        Ok(false) => Ok(AppBoot::Skipped),
+        Err(error) => Err(Error::AppWrittenBootFailed(error.to_string())),
+    }
 }
 
 /// Select any local original only when each original agrees on the app target.
@@ -215,6 +271,79 @@ mod tests {
         assert_eq!(writes.len(), 1);
         assert_eq!(writes[0].0, FACTORY_MIN_OFFSET);
         assert_eq!(writes[0].1, vec![0xAA, 0xBB]);
+    }
+
+    struct BootDevice<'a> {
+        mock: &'a RefCell<MockDevice>,
+        write_ok: bool,
+        boot_result: Result<bool, &'static str>,
+        restarts: std::cell::Cell<u32>,
+    }
+
+    impl DeviceIo for BootDevice<'_> {
+        fn board_info(&self, port: &str) -> Result<String, Error> {
+            self.mock.board_info(port)
+        }
+
+        fn read_flash(&self, port: &str, offset: u32, size: u32) -> Result<Vec<u8>, Error> {
+            self.mock.read_flash(port, offset, size)
+        }
+
+        fn write_bin(&self, port: &str, offset: u32, file: &Path) -> Result<(), Error> {
+            if !self.write_ok {
+                return Err(Error::Device("verification failed".into()));
+            }
+            self.mock.write_bin(port, offset, file)
+        }
+
+        fn boot_written_app(&self, _port: &str) -> Result<bool, Error> {
+            assert_eq!(self.mock.borrow().writes.len(), 1);
+            self.restarts.set(self.restarts.get() + 1);
+            self.boot_result
+                .map_err(|error| Error::Device(error.into()))
+        }
+    }
+
+    #[test]
+    fn boot_is_opt_in_and_follows_write_verification() {
+        let (_tmp, layout, mock) =
+            mock_and_original(dump_with_factory(FACTORY_MIN_OFFSET, "factory"));
+        let image = write_image(layout.developer_data_root.as_path(), &[0xAA]);
+        for (boot, write_ok, boot_result) in [
+            (false, true, Ok(true)),
+            (true, false, Ok(true)),
+            (true, true, Ok(true)),
+            (true, true, Ok(false)),
+            (true, true, Err("restart failed")),
+        ] {
+            mock.borrow_mut().writes.clear();
+            let device = BootDevice {
+                mock: &mock,
+                write_ok,
+                boot_result,
+                restarts: std::cell::Cell::new(0),
+            };
+            let result = flash_app_with_options(
+                &device,
+                &layout,
+                "PORT",
+                &image,
+                FlashAppOptions {
+                    yes: true,
+                    boot,
+                    ..FlashAppOptions::default()
+                },
+            );
+            assert_eq!(mock.borrow().writes.len(), usize::from(write_ok));
+            assert_eq!(device.restarts.get(), u32::from(boot && write_ok));
+            match (boot, write_ok, boot_result) {
+                (false, true, _) => assert_eq!(result.unwrap(), AppBoot::NotRequested),
+                (_, false, _) => assert!(matches!(result, Err(Error::Device(_)))),
+                (_, true, Ok(true)) => assert_eq!(result.unwrap(), AppBoot::Requested),
+                (_, true, Ok(false)) => assert_eq!(result.unwrap(), AppBoot::Skipped),
+                (_, true, Err(_)) => assert!(matches!(result, Err(Error::AppWrittenBootFailed(_)))),
+            }
+        }
     }
 
     #[test]
