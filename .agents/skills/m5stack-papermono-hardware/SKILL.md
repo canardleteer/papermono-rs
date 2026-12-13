@@ -85,6 +85,7 @@ each observation. Remaining questions live in
    The [C153 bench image](../../../firmware/embassy-debug/README.md#c153-unattended-bench)
    uses normal OTP paints and the M5PM1 lamp sleep sequence, then runs RTC
    timer trials, passive LoRa, and Wi-Fi and BLE checks in a single boot.
+   See the [observed C153 results](references/measure.md#c153-embassy-bench).
 10. **External sources** — FreeInk PaperMono board profile:
     [resources/external.md](resources/external.md).
 

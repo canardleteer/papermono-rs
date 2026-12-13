@@ -145,6 +145,12 @@ the risk). [safety.md](../references/safety.md).
 
 ### nyc-wifi-ble
 
+The [C153 bench](../references/measure.md#c153-embassy-bench) covers the
+combined BLE modem sleep and Wi-Fi flash placement settings. It records
+passive survey duration, WPA2 association and DHCP, passkey and GATT
+behavior, and HTTP with and without a BLE connection. The individual
+option comparisons, BLE scan counts, and RF output remain open.
+
 Capture `wifi n=` and `ble n=` for `C153` in the same authorized session.
 Omit BSSID, MAC, and IRK. Verify passkey pairing, DHCP, and JSON HTTP with
 the current firmware on both SKUs. Characterize Wi-Fi output with the
@@ -165,6 +171,10 @@ during download entry. Is `BOOT_OUT` high, low, or Hi-Z at
 strap sample? [pin-map.md](../references/pin-map.md).
 
 ### nyc-sleep-current
+
+Timer wakes before and after CPU retention installation are in the
+[C153 bench observations](../references/measure.md#c153-embassy-bench).
+Use an attended session for the button wake path and battery current.
 
 Meter **battery** current at L0 (`shutdown`), L1 retain, L2
 (ESP sleep), L3A+L3B idle with panel asleep. USB unplugged.
@@ -206,6 +216,9 @@ on each SKU. Verify GPIO4 `ext0` wake separately from PMIC shutdown.
 
 ### nyc-frontlight
 
+The [C153 bench](../references/measure.md#c153-embassy-bench) sampled the
+expander enable and read back PWM0 through sleep and restoration.
+
 Verify the physical brightness response to M5PM1 G3 `PWM0` and the
 `EPD_VDD` prerequisite on `C153`. See
 [frontlight wiring and observations](../references/power-and-sleep.md#frontlight).
@@ -218,6 +231,10 @@ Name the SKU.
 [display.md](../references/display.md).
 
 ### nyc-otp-busy
+
+The [C153 bench](../references/measure.md#c153-embassy-bench) records
+firmware-observed BUSY completions for all three OTP modes. The scope
+trace, panel failure recovery, and glass appearance remain open.
 
 On each of `C153` and `C153-Lite`, record EINK_BUSY, EINK_CS, and
 EPD_RST during a gray update, a partial, both stages of a full
@@ -336,6 +353,11 @@ with the panel facing forward and USB-C down.
 [Enclosure orientation](../references/enclosure.md).
 
 ### nyc-lora-session-recovery
+
+The [C153 bench](../references/measure.md#c153-embassy-bench) confirms
+shutdown after passive RX and one sweep and checks GPIO4 cleanup on
+normal completion and cancellation of the isolated guard. Investigate
+the initial discovery chip warning and test a physical touch stop.
 
 For `C153`, verify a sustained session retains antenna control high across
 packet, standby and channel changes and preserves counters on repeated active
