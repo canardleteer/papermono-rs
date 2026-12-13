@@ -5,9 +5,10 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use papermono_host::{
-    backup_import, backup_live, build_fw, confirm_live, detect_connected, flash_app, load_manifest,
-    monitor, refuse_if_legacy_backups_at_repo_root, restore, vet_idle_log, BackupRequest,
-    BuildFwArgs, Error, FirmwareImage, Layout, MonitorOptions, SnapshotKind, VetIdleLogArgs,
+    backup_import, backup_live, build_fw, confirm_live, detect_connected, flash_app_with_options,
+    load_manifest, monitor, refuse_if_legacy_backups_at_repo_root, restore, vet_idle_log, AppBoot,
+    BackupRequest, BuildFwArgs, Error, FirmwareImage, FlashAppOptions, Layout, MonitorOptions,
+    SnapshotKind, VetIdleLogArgs,
 };
 
 /// PaperMono host CLI: USB inventory, snapshots, and host-only CI.
@@ -178,6 +179,9 @@ pub struct FlashAppArgs {
     /// Requires `--yes`; applies to originals only, not `--capture`.
     #[arg(long, requires = "yes", conflicts_with = "capture")]
     pub force: bool,
+    /// Attempt a guarded ESP32-S3 watchdog restart after the factory write verifies.
+    #[arg(long, requires = "yes")]
+    pub boot: bool,
 }
 
 /// Host-only idle-grammar check.
@@ -342,15 +346,23 @@ impl Cli {
                         Ok(())
                     }
                     Command::FlashApp(args) => {
-                        flash_app(
+                        let boot = flash_app_with_options(
                             &layout,
                             args.port,
                             &args.image,
-                            args.yes,
-                            args.capture.as_deref(),
-                            args.force,
+                            FlashAppOptions {
+                                yes: args.yes,
+                                capture: args.capture.as_deref(),
+                                force: args.force,
+                                boot: args.boot,
+                            },
                         )?;
                         println!("flash-app write-bin factory finished");
+                        match boot {
+                            AppBoot::NotRequested => {}
+                            AppBoot::Requested => println!("flash-app: watchdog restart requested. Confirm app boot on CDC."),
+                            AppBoot::Skipped => eprintln!("flash-app: watchdog guard skipped restart. Short-press the red power button to boot."),
+                        }
                         Ok(())
                     }
                     Command::Monitor(args) => monitor(
@@ -580,10 +592,26 @@ mod tests {
         match cli.command {
             super::Command::FlashApp(args) => {
                 assert!(args.yes);
+                assert!(!args.boot);
                 assert_eq!(args.capture.as_deref(), Some("stock-lite"));
             }
             other => panic!("expected FlashApp, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn flash_app_boot_requires_yes_and_accepts_capture() {
+        use clap::Parser;
+
+        let args = ["xtask", "flash-app", "--image", "app.bin", "--boot"];
+        assert!(Cli::try_parse_from(args).is_err());
+        let cli = Cli::try_parse_from(args.into_iter().chain(["--yes", "--capture", "bench"]))
+            .expect("verified write and boot using a named capture");
+        let super::Command::FlashApp(args) = cli.command else {
+            panic!("expected flash-app");
+        };
+        assert!(args.boot);
+        assert_eq!(args.capture.as_deref(), Some("bench"));
     }
 
     #[test]

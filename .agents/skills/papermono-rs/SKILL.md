@@ -75,6 +75,9 @@ original. It still requires every local original to agree on the
 cannot be combined with `--capture`.
 The write remains limited to the validated `factory` partition; image
 format and size checks and `--yes` remain required.
+Use `flash-app --boot` to request a guarded ESP32-S3 RTC watchdog restart
+after the factory write verifies. Check CDC for the new app. If it remains
+in download mode, short-press red once.
 
 When they accept `flash-app`, pack every **safe unattended**
 probe into that image (I2C roster, `FLAG`, `CHIP_ID`, lamp +
@@ -88,6 +91,12 @@ survey / SoftAP cards (idle until touch). Sleep
 (`wake src=` / `sleep rtc=`) is the same ask-first rule for
 packed probes. The always-on copy is root `AGENTS.md`
 (**Pack one flash**).
+
+The [unattended C153 bench](../../../firmware/embassy-debug/README.md#c153-unattended-bench)
+requires `bench`, `PAPERMONO_BENCH=1` at build time, and detected `C153`.
+It reports OTP paints and RTC wake timing, passive LoRa receive and sweep,
+GPIO4 cleanup, a passive Wi-Fi survey, and a bounded SoftAP and BLE pairing
+window. Its measurements replay on CDC after USB reconnects within the boot.
 
 Use the [hardware observations](../m5stack-papermono-hardware/references/measure.md)
 for SKU-specific evidence.

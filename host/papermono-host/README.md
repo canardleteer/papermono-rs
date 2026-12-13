@@ -17,7 +17,8 @@ is no `learn-uart` CLI.
 This crate does not flash unless a caller invokes restore or
 `flash-app` with `--yes` and a matching per-unit snapshot. Never
 `espflash flash`. Never a full-chip erase. `flash-app` writes the
-snapshot `factory` partition only (Lite: `0x10000`).
+snapshot `factory` partition only. `flash-app --boot` requests a
+guarded ESP32-S3 watchdog restart after the factory write verifies.
 
 `monitor` needs usbfs write access to `303a:1001`. Copy
 [udev/99-papermono-usb.rules](udev/99-papermono-usb.rules) to

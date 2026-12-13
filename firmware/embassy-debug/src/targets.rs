@@ -16,7 +16,7 @@
 //!   - Uses fast OTP partial updates ([`crate::panel::Mark`]) to minimize latency between targets.
 
 use embassy_time::{Duration, Instant, Timer};
-use esp_hal::gpio::Input;
+use esp_hal::gpio::{Flex, Input};
 use m5stack_papermono_lite::display;
 use m5stack_papermono_lite::touch;
 use papermono_log::{Edge, POLL_PERIOD_MS};
@@ -69,7 +69,7 @@ pub async fn walk(
     panel: &mut Panel,
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    tp: &Input<'static>,
+    tp: &Flex<'static>,
     busy: &Input<'static>,
 ) -> WalkEnd {
     for id in 0..=LAST_ID {
@@ -151,7 +151,7 @@ async fn wait_dot(
     i2c: &mut SysI2c,
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    tp: &Input<'static>,
+    tp: &Flex<'static>,
     id: u8,
     tx: u16,
     ty: u16,
@@ -206,7 +206,7 @@ async fn wait_slide(
     i2c: &mut SysI2c,
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    tp: &Input<'static>,
+    tp: &Flex<'static>,
     id: u8,
     along_x: bool,
     line_x: u16,

@@ -82,6 +82,9 @@ each observation. Remaining questions live in
    **safe unattended** probe into that image (root `AGENTS.md`,
    **Pack one flash**). Do not spend a boot on one recipe if
    others can ride along.
+   The [C153 bench image](../../../firmware/embassy-debug/README.md#c153-unattended-bench)
+   uses normal OTP paints and the M5PM1 lamp sleep sequence, then runs RTC
+   timer trials, passive LoRa, and Wi-Fi and BLE checks in a single boot.
 10. **External sources** — FreeInk PaperMono board profile:
     [resources/external.md](resources/external.md).
 

@@ -185,7 +185,54 @@ Use the same button gestures with `sleep-cpu-powerdown`. The
 events. Wi-Fi flash placement is a separate HAL build setting that frees
 internal RAM. Build the variant for your board using the
 [Embassy build settings](../../docs/dependencies.md#optional-embassy-build-settings).
-Wake, pairing, and radio performance for these options are open hardware
-checks for C153 and C153-Lite.
+See the [hardware observations](../../.agents/skills/m5stack-papermono-hardware/references/measure.md)
+for results and their test conditions.
+
+## C153 unattended bench
+
+### Step 1: Build the bench image
+
+```shell
+PAPERMONO_BENCH=1 ESP_HAL_CONFIG_PLACE_WIFI_FAST_PATH_IN_FLASH=true \
+  cargo xtask build-fw embassy-debug --features bench,ble-modem-sleep
+```
+
+The bench starts when the image includes `bench`, the build sets
+`PAPERMONO_BENCH=1`, and the board identifies as `C153`. This image includes
+CPU retention for light sleep and runs with BLE modem sleep and the Wi-Fi
+fast path placed in flash.
+
+### Step 2: Capture and write the application
+
+Hold the red button until the LED blinks, then release it. Use the tty for
+this board in both commands.
+
+```shell
+cargo xtask backup-factory-firmware --port /dev/ttyACM0 --name before-bench
+cargo xtask flash-app --port /dev/ttyACM0 --capture before-bench --yes --boot \
+  --image target/xtensa-esp32s3-none-elf/release-fw/embassy-debug.bin
+```
+
+The factory write verifies before the watchdog restart attempt. If the guard
+skips the restart or the board stays in download mode, short-press the red
+button once to start the written image. Open the monitor when USB returns.
+
+```shell
+cargo xtask monitor --port /dev/ttyACM0 --for 240
+```
+
+### Step 3: Read the results and check coexistence
+
+Look for `hello image=embassy-debug sku=C153` and `bench phase=` lines.
+The image times normal panel paints, runs five 250 ms RTC sleeps in each
+retention state, then listens and scans with LoRa. The heartbeat replays
+the results across USB reconnects during the same boot.
+
+After its passive Wi-Fi survey, the image serves the WPA2 hotspot for up
+to three minutes. Join `PaperMono-AP` with `mono2026` from a spare adapter
+or a phone. Request `http://192.168.4.1/` and compare `wifi.requests` in
+the JSON to `wifi_http` on the monitor. The Bluetooth card shows the
+passkey while you pair a phone or PC and read the encrypted token.
+At `bench phase=done`, look for the splash and another heartbeat.
 
 Agent flash contract: [AGENTS.md](AGENTS.md).

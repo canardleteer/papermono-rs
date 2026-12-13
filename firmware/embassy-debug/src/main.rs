@@ -46,6 +46,10 @@
 #![no_main]
 
 mod beep;
+#[cfg(feature = "bench")]
+mod bench;
+#[cfg(feature = "bench")]
+mod bench_gate;
 mod board;
 mod cdc;
 #[cfg(feature = "radio")]
@@ -207,10 +211,12 @@ async fn main(spawner: Spawner) -> ! {
         InputConfig::default().with_pull(Pull::None),
     );
     // FT6336G capacitive touch interrupt line: active-low with internal pull-up.
-    let tp = Input::new(
+    #[cfg_attr(not(feature = "bench"), allow(unused_mut))]
+    let mut tp = Input::new(
         peripherals.GPIO4,
         InputConfig::default().with_pull(Pull::Up),
-    );
+    )
+    .into_flex();
     let ioe_irq = Input::new(
         peripherals.GPIO7,
         InputConfig::default().with_pull(Pull::None),
@@ -235,12 +241,17 @@ async fn main(spawner: Spawner) -> ! {
         InputConfig::default().with_pull(Pull::None),
     );
 
-    // Optional wireless scanning tasks: BLE must start before Wi-Fi for coexistence.
-    #[cfg(feature = "radio")]
-    {
-        spawner.spawn(radio::ble_run(peripherals.BT).unwrap());
-        radio::init_wifi(peripherals.WIFI, spawner);
-    }
+    // Preserve ordinary startup. An opted-in bench defers the controllers
+    // until after model identification and the RTC timer comparison.
+    #[cfg(all(feature = "radio", not(feature = "bench")))]
+    start_wireless(spawner, peripherals.BT, peripherals.WIFI);
+    #[cfg(feature = "bench")]
+    let wireless = if bench_gate::requested(option_env!("PAPERMONO_BENCH")) {
+        Some((peripherals.BT, peripherals.WIFI))
+    } else {
+        start_wireless(spawner, peripherals.BT, peripherals.WIFI);
+        None
+    };
 
     // Initialize and spawn passive buzzer driver on GPIO42 via LEDC Channel 7.
     spawner.spawn(beep::run(peripherals.LEDC, peripherals.GPIO42).unwrap());
@@ -270,6 +281,12 @@ async fn main(spawner: Spawner) -> ! {
         // Bring up system expander rails and configure touch digitizer.
         let _ = touch_bus::bring_up(&mut i2c).await;
         hello.sku = board::model().sku();
+        #[cfg(feature = "bench")]
+        let bench_enabled = bench::enabled();
+        #[cfg(feature = "bench")]
+        if bench_enabled {
+            bench::record(format_args!("phase=start sku={}", hello.sku));
+        }
 
         // Safe SX1262 LoRa module discovery probe on PaperMono (C153).
         #[cfg(feature = "c153")]
@@ -320,60 +337,94 @@ async fn main(spawner: Spawner) -> ! {
             );
         }
 
-        // Initialize SSD1677 OTP e-paper panel driver over SPI2.
+        // Initialize the SSD1677 over SPI2 and lend its framebuffers to
+        // startup until the interactive worker takes ownership.
         #[cfg(feature = "panel")]
-        if let Some(panel) = panel::begin(
-            &mut i2c,
-            peripherals.SPI2,
-            peripherals.GPIO14.into(),
-            peripherals.GPIO15.into(),
-            peripherals.GPIO16.into(),
-            peripherals.GPIO17.into(),
-        )
-        .await
         {
-            // Publish initial button and bus states into the global atomic ledger.
-            share::UI_LIVE.store(true, core::sync::atomic::Ordering::Relaxed);
-            share::BTN_A.store(btn_a.is_high(), core::sync::atomic::Ordering::Relaxed);
-            share::BTN_B.store(btn_b.is_high(), core::sync::atomic::Ordering::Relaxed);
-            share::TP.store(tp.is_high(), core::sync::atomic::Ordering::Relaxed);
-            share::BUSY.store(busy.is_high(), core::sync::atomic::Ordering::Relaxed);
+            #[cfg_attr(not(feature = "bench"), allow(unused_mut))]
+            let mut display = panel::begin(
+                &mut i2c,
+                peripherals.SPI2,
+                peripherals.GPIO14.into(),
+                peripherals.GPIO15.into(),
+                peripherals.GPIO16.into(),
+                peripherals.GPIO17.into(),
+            )
+            .await
+            .map(|panel| (panel, ui::take_planes()));
+            #[cfg_attr(not(feature = "sleep-cpu-powerdown"), allow(unused_mut))]
+            let mut lpwr = esp_hal::rtc_cntl::sleep::LowPower::new(peripherals.LPWR);
 
-            let lpwr = esp_hal::rtc_cntl::sleep::LowPower::new(peripherals.LPWR);
-            #[cfg(feature = "sleep-cpu-powerdown")]
-            let lpwr = ui::install_cpu_retention(lpwr);
+            #[cfg(feature = "bench")]
+            if bench_enabled {
+                bench::lamp(&mut i2c, "boot");
+                if let Some((panel, planes)) = display.as_mut() {
+                    ui::bench_panel(&mut i2c, panel, &busy, &mut lpwr, planes).await;
+                } else {
+                    bench::record(format_args!(
+                        "phase=sleep result=blocked reason=panel_setup"
+                    ));
+                }
+                // SX1262 is independent of SPI2 and the sleep notice.
+                bench::lora(&mut i2c, &btn_a, &btn_b, &mut tp).await;
+            }
 
-            // Spawn the interactive UI card navigator task.
-            spawner.spawn(ui::run(i2c, panel, btn_a, btn_b, tp, busy, lpwr).unwrap());
+            #[cfg(feature = "bench")]
+            if let Some((bt, wifi)) = wireless {
+                spawner.spawn(radio::ble_run(bt).unwrap());
+                if bench_enabled {
+                    bench::wait_for_ble().await;
+                }
+                radio::init_wifi(wifi, spawner);
+            }
 
-            #[cfg(feature = "c153")]
-            let heartbeat_sx_busy = None;
-            #[cfg(not(feature = "c153"))]
-            let heartbeat_sx_busy = Some(sx_busy);
+            if let Some(display) = display {
+                #[cfg(all(feature = "sleep-cpu-powerdown", not(feature = "bench")))]
+                ui::install_cpu_retention(&mut lpwr);
+                #[cfg(feature = "bench")]
+                if !bench_enabled {
+                    ui::install_cpu_retention(&mut lpwr);
+                }
 
-            // Spawn the background heartbeat and telemetry reporter task.
-            spawner.spawn(
-                heartbeat::run(
-                    heartbeat::Inputs {
-                        btn_a: None,
-                        btn_b: None,
-                        boot,
-                        pmic_irq,
-                        tp: None,
-                        ioe: ioe_irq,
-                        busy: None,
-                        lora_irq,
-                        nfc_irq,
-                        sx_busy: heartbeat_sx_busy,
-                    },
-                    hello,
-                )
-                .unwrap(),
-            );
+                // Publish initial button and bus states into the global atomic ledger.
+                share::UI_LIVE.store(true, core::sync::atomic::Ordering::Relaxed);
+                share::BTN_A.store(btn_a.is_high(), core::sync::atomic::Ordering::Relaxed);
+                share::BTN_B.store(btn_b.is_high(), core::sync::atomic::Ordering::Relaxed);
+                share::TP.store(tp.is_high(), core::sync::atomic::Ordering::Relaxed);
+                share::BUSY.store(busy.is_high(), core::sync::atomic::Ordering::Relaxed);
 
-            // Main task suspends while Embassy workers execute concurrently.
-            loop {
-                Timer::after(Duration::from_secs(60)).await;
+                // Spawn the interactive UI card navigator task.
+                spawner.spawn(ui::run(i2c, display, btn_a, btn_b, tp, busy, lpwr).unwrap());
+
+                #[cfg(feature = "c153")]
+                let heartbeat_sx_busy = None;
+                #[cfg(not(feature = "c153"))]
+                let heartbeat_sx_busy = Some(sx_busy);
+
+                // Spawn the background heartbeat and telemetry reporter task.
+                spawner.spawn(
+                    heartbeat::run(
+                        heartbeat::Inputs {
+                            btn_a: None,
+                            btn_b: None,
+                            boot,
+                            pmic_irq,
+                            tp: None,
+                            ioe: ioe_irq,
+                            busy: None,
+                            lora_irq,
+                            nfc_irq,
+                            sx_busy: heartbeat_sx_busy,
+                        },
+                        hello,
+                    )
+                    .unwrap(),
+                );
+
+                // Main task suspends while Embassy workers execute concurrently.
+                loop {
+                    Timer::after(Duration::from_secs(60)).await;
+                }
             }
         }
     }
@@ -406,6 +457,18 @@ async fn main(spawner: Spawner) -> ! {
     loop {
         Timer::after(Duration::from_secs(60)).await;
     }
+}
+
+/// Queue the normal BLE and Wi-Fi workers. The Wi-Fi manager conducts its
+/// passive survey after the BLE task has been queued for the executor.
+#[cfg(feature = "radio")]
+fn start_wireless(
+    spawner: Spawner,
+    bt: esp_hal::peripherals::BT<'static>,
+    wifi: esp_hal::peripherals::WIFI<'static>,
+) {
+    spawner.spawn(radio::ble_run(bt).unwrap());
+    radio::init_wifi(wifi, spawner);
 }
 
 /// Translates the hardware reset reason reported by the RTC controller into a static string token.

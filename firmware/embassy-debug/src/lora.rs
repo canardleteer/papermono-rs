@@ -34,6 +34,7 @@ use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
 #[cfg(feature = "c153")]
 use embassy_time::{Duration, Instant, Timer};
+use esp_hal::gpio::Flex;
 #[cfg(feature = "c153")]
 use esp_hal::gpio::{Event, Input, Output};
 #[cfg(feature = "c153")]
@@ -856,9 +857,32 @@ pub enum ListenError {
 #[cfg(feature = "c153")]
 pub async fn listen_rx(
     i2c: &mut ioe::SysI2c,
-    btn_a: &esp_hal::gpio::Input<'static>,
-    btn_b: &esp_hal::gpio::Input<'static>,
-    tp: &mut esp_hal::gpio::Input<'static>,
+    btn_a: &Input<'static>,
+    btn_b: &Input<'static>,
+    tp: &mut Flex<'static>,
+) -> Result<Option<papermono_log::LoraRxSample>, ListenError> {
+    listen_rx_for(i2c, btn_a, btn_b, tp, SNIFFER_WINDOW, true).await
+}
+
+/// Maximum listen time for the interactive LoRa card.
+#[cfg(feature = "c153")]
+const SNIFFER_WINDOW: Duration = Duration::from_secs(60);
+
+/// Spacing between chip IRQ reads during the continuous RX window.
+#[cfg(feature = "c153")]
+const RX_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Share the interactive RX lifecycle with unattended diagnostics. The
+/// deadline limits polling without cancelling an SX1262 SPI sequence.
+/// With `interactive` false, a received packet leaves the buzzer quiet.
+#[cfg(feature = "c153")]
+pub(crate) async fn listen_rx_for(
+    i2c: &mut ioe::SysI2c,
+    btn_a: &Input<'static>,
+    btn_b: &Input<'static>,
+    tp: &mut Flex<'static>,
+    window: Duration,
+    interactive: bool,
 ) -> Result<Option<papermono_log::LoraRxSample>, ListenError> {
     let mut lock = LORA_HW.lock().await;
     let hw = lock.as_mut().ok_or(ListenError::Unavailable)?;
@@ -934,11 +958,12 @@ pub async fn listen_rx(
     // instead; this needs no system-I2C transaction during reception.
     let touch_irq = arm_touch_stop(tp);
 
-    // 5. Polling window (up to 60 seconds: 1200 x 50 ms):
+    // 5. Poll against an absolute deadline so chip I/O counts toward the window.
     let mut received = None;
     let mut preview_buf = [0; 4];
-    for _ in 0..1200 {
-        Timer::after(Duration::from_millis(50)).await;
+    let deadline = Instant::now() + window;
+    while Instant::now() < deadline {
+        Timer::at((Instant::now() + RX_POLL_INTERVAL).min(deadline)).await;
         if btn_a.is_low() || btn_b.is_low() || touch_irq.is_low() || touch_irq.is_interrupt_set() {
             break;
         }
@@ -963,7 +988,9 @@ pub async fn listen_rx(
     drop(touch_irq);
 
     if let Some((len, pkt_status)) = received {
-        crate::beep::tone(80);
+        if interactive {
+            crate::beep::tone(80);
+        }
         let sample = packet_sample(target_freq, len, pkt_status, preview_buf);
         let cleanup_ok = finish_radio(&mut sx, i2c).await;
 
@@ -1018,8 +1045,8 @@ pub async fn listen_rx(
 /// caller to await the radio lifecycle operations.
 #[cfg(feature = "c153")]
 pub(crate) fn arm_touch_stop<'a>(
-    tp: &'a mut Input<'static>,
-) -> DropGuard<&'a mut Input<'static>, impl FnOnce(&'a mut Input<'static>)> {
+    tp: &'a mut Flex<'static>,
+) -> DropGuard<&'a mut Flex<'static>, impl FnOnce(&'a mut Flex<'static>)> {
     tp.clear_interrupt();
     tp.listen(Event::FallingEdge);
     DropGuard::new(tp, |tp| {
@@ -1035,7 +1062,7 @@ pub async fn listen_rx(
     _i2c: &mut crate::ioe::SysI2c,
     _btn_a: &esp_hal::gpio::Input<'static>,
     _btn_b: &esp_hal::gpio::Input<'static>,
-    _tp: &mut esp_hal::gpio::Input<'static>,
+    _tp: &mut Flex<'static>,
 ) -> Result<Option<papermono_log::LoraRxSample>, ListenError> {
     Err(ListenError::Unavailable)
 }
@@ -1055,7 +1082,8 @@ pub async fn run_scan_sweep(
     i2c: &mut ioe::SysI2c,
     btn_a: &esp_hal::gpio::Input<'static>,
     btn_b: &esp_hal::gpio::Input<'static>,
-    tp: &esp_hal::gpio::Input<'static>,
+    tp: &Flex<'static>,
+    interactive: bool,
 ) -> bool {
     SCAN_STOP_REQUESTED.store(false, Ordering::Release);
     SCAN_DATA.lock(|cell| {
@@ -1189,14 +1217,7 @@ pub async fn run_scan_sweep(
                 break;
             }
         };
-        let mut hit = false;
-        let mut packet_received = false;
-        let mut sample_opt = None;
-        if let ReceivePoll::Packet { len, status, .. } = packet {
-            hit = true;
-            packet_received = true;
-            sample_opt = Some(packet_sample(freq_hz, len, status, preview));
-        }
+        let packet_received = matches!(packet, ReceivePoll::Packet { .. });
         if matches!(packet, ReceivePoll::Timeout { .. }) {
             report_failure(
                 &sx,
@@ -1207,15 +1228,17 @@ pub async fn run_scan_sweep(
             break;
         }
 
-        if rssi > -105 {
-            hit = true;
-        }
+        let hit = packet_received || rssi > -105;
 
-        // Acoustic beep when activity or packet is heard:
-        if packet_received {
-            crate::beep::tone(80);
-        } else if hit {
-            crate::beep::tone(25);
+        // The interactive sweep gives audible feedback and shows a packet
+        // preview. Keep unattended runs quiet and report only channel metrics.
+        if interactive {
+            if let ReceivePoll::Packet { len, status, .. } = packet {
+                crate::beep::tone(80);
+                crate::cdc::lora_rx(&packet_sample(freq_hz, len, status, preview));
+            } else if hit {
+                crate::beep::tone(25);
+            }
         }
 
         SCAN_DATA.lock(|cell| {
@@ -1232,10 +1255,6 @@ pub async fn run_scan_sweep(
                 data.total_packets = data.total_packets.saturating_add(1);
             }
         });
-
-        if let Some(sample) = sample_opt {
-            crate::cdc::lora_rx(&sample);
-        }
 
         if hit {
             crate::cdc::lora_scan(&papermono_log::LoraScanSample {
@@ -1283,9 +1302,22 @@ pub async fn run_scan_sweep(
     _i2c: &mut crate::ioe::SysI2c,
     _btn_a: &esp_hal::gpio::Input<'static>,
     _btn_b: &esp_hal::gpio::Input<'static>,
-    _tp: &esp_hal::gpio::Input<'static>,
+    _tp: &Flex<'static>,
+    _interactive: bool,
 ) -> bool {
     false
+}
+
+/// Report GPIO21 and pending cleanup between sessions. The SPI3 mutex only
+/// lends the input after its current radio operation has returned.
+#[cfg(feature = "bench")]
+pub(crate) async fn parked_status() -> (Option<bool>, bool) {
+    let lock = LORA_HW.lock().await;
+    let busy = lock.as_ref().map(|hw| hw.busy.is_high());
+    (
+        busy,
+        busy.is_some() && !LORA_NEEDS_CLEANUP.load(Ordering::Acquire),
+    )
 }
 
 /// Existing ping completion limit, now also programmed into the hardware timer.

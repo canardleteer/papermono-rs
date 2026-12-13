@@ -22,7 +22,7 @@
 //!   - Active UI card scene (`scene`).
 
 use embassy_time::{Duration, Instant, Timer};
-use esp_hal::gpio::Input;
+use esp_hal::gpio::{Flex, Input};
 use papermono_log::{
     Edge, GpioSample, Hello, LeftoverSample, Snapshot, HEARTBEAT_PERIOD_MS, HELLO_PERIOD_MS,
     POLL_PERIOD_MS,
@@ -45,7 +45,7 @@ pub struct Inputs {
     /// PMIC interrupt line (`GPIO1`).
     pub pmic_irq: Input<'static>,
     /// FT6336G capacitive touch interrupt (`GPIO4`).
-    pub tp: Option<Input<'static>>,
+    pub tp: Option<Flex<'static>>,
     /// M5IOE1 I/O expander interrupt (`GPIO7`).
     pub ioe: Input<'static>,
     /// SSD1677 e-paper busy flag (`GPIO18`).
@@ -87,7 +87,7 @@ pub async fn run(pins: Inputs, hello: Hello) {
     let mut prev_a = pin_or_shared(btn_a.as_ref(), true);
     let mut prev_b = pin_or_shared(btn_b.as_ref(), true);
     #[cfg(feature = "touch")]
-    let mut prev_tp = pin_or_shared(tp.as_ref(), true);
+    let mut prev_tp = tp.as_ref().is_none_or(Flex::is_high);
 
     loop {
         let elapsed = Instant::now().duration_since(started);
@@ -113,7 +113,7 @@ pub async fn run(pins: Inputs, hello: Hello) {
 
         let now_a = pin_or_shared(btn_a.as_ref(), shared_a);
         let now_b = pin_or_shared(btn_b.as_ref(), shared_b);
-        let now_tp = pin_or_shared(tp.as_ref(), shared_tp);
+        let now_tp = tp.as_ref().map_or(shared_tp, Flex::is_high);
         let now_busy = pin_or_shared(busy.as_ref(), shared_busy);
         let ui = btn_a.is_none();
 
@@ -206,6 +206,8 @@ pub async fn run(pins: Inputs, hello: Hello) {
             if let Some(scene) = crate::share::last_scene() {
                 cdc::scene(scene);
             }
+            #[cfg(feature = "bench")]
+            crate::bench::replay();
         }
 
         // 1-second periodic liveness heartbeat.

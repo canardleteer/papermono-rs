@@ -41,6 +41,11 @@ counts stay ask-first. The default `embassy-debug` image
 includes interactive BLE / Wi-Fi cards; they are idle until
 touch. No foreign MAC / BSSID / IRK. No NVS write.
 
+For an authorized C153 timing session, use the
+[unattended bench image](../../../../firmware/embassy-debug/README.md#c153-unattended-bench).
+It collects digital observations in one boot. Verify physical button
+gestures, glass appearance, RF output, and battery current on the unit.
+
 Rule: a new named part in the SKILL product snapshot gets an
 NYC row in the same change.
 

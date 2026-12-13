@@ -93,6 +93,10 @@ until touch). Sleep (`wake src=` / `sleep rtc=`) is the same:
 default-off for packed probes, one image when they ask. Do
 not pack a current-meter step.
 
+The [C153 bench image](firmware/embassy-debug/README.md#c153-unattended-bench)
+packs the requested RTC wake and radio checks when `bench` is built
+with `PAPERMONO_BENCH=1` and discovery identifies `C153`.
+
 Do not add OTP, SDMMC, buzzer, IP2315 hang, or RGB sweep
 unless they asked (those need eyes, a card, or parked
 pins). Unified images auto-detect C153 vs C153-Lite via boot-time

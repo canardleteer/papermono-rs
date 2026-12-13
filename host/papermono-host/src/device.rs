@@ -33,8 +33,12 @@ pub trait DeviceIo {
     fn board_info(&self, port: &str) -> Result<String, Error>;
     /// One flash window. [`RealDevice`] keeps one flasher session for the call.
     fn read_flash(&self, port: &str, offset: u32, size: u32) -> Result<Vec<u8>, Error>;
-    /// `write_bin_to_flash` of `file` at `offset`. Never a full-chip erase.
+    /// Write and verify `file` at `offset`. Never a full-chip erase.
     fn write_bin(&self, port: &str, offset: u32, file: &Path) -> Result<(), Error>;
+    /// Attempt an RTC watchdog restart. Returns false if the transport or straps disallow it.
+    fn boot_written_app(&self, _port: &str) -> Result<bool, Error> {
+        Ok(false)
+    }
 }
 
 /// In-process `espflash` flasher.
@@ -80,6 +84,16 @@ fn connect(port: &str, after_baud: Option<u32>) -> Result<Flasher, Error> {
     }
     if let Ok(info) = flasher.device_info() {
         flasher.set_flash_size(info.flash_size);
+    }
+    Ok(flasher)
+}
+
+fn connect_for_verified_write(port: &str) -> Result<Flasher, Error> {
+    let flasher = connect(port, Some(ESPFLASH_BAUD))?;
+    if flasher.secure_download_mode() {
+        return Err(Error::Device(
+            "flash verification is unavailable in secure download mode".into(),
+        ));
     }
     Ok(flasher)
 }
@@ -277,7 +291,7 @@ impl DeviceIo for RealDevice {
         if data.is_empty() {
             return Err(Error::Device("write-bin image is empty".into()));
         }
-        let mut flasher = connect(port, Some(ESPFLASH_BAUD))?;
+        let mut flasher = connect_for_verified_write(port)?;
         let started = std::time::Instant::now();
         let mut index = 0usize;
         let mut retries_left = WRITE_WINDOW_RETRIES;
@@ -308,11 +322,31 @@ impl DeviceIo for RealDevice {
                         "write-bin window {window}/{windows} dropped ({mapped}); reconnecting, {retries_left} retries left"
                     );
                     drop(flasher);
-                    flasher = connect(port, Some(ESPFLASH_BAUD))?;
+                    flasher = connect_for_verified_write(port)?;
                 }
             }
         }
         Ok(())
+    }
+
+    fn boot_written_app(&self, port: &str) -> Result<bool, Error> {
+        // write_bin leaves the ROM bootloader in control. Reconnect under the
+        // caller's USB lock, using the same NoReset path and USB identity check.
+        let mut flasher = connect(port, None)?;
+        if flasher.secure_download_mode() {
+            return Ok(false);
+        }
+        let chip = flasher.chip();
+        let connection = flasher.connection();
+        // Same ESP32-S3 USB-Serial/JTAG and strap checks as espflash's
+        // WatchdogReset mode. A core reset cannot resample the boot straps.
+        if connection.usb_pid() != ESPRESSIF_JTAG_PID
+            || !chip.can_rtc_wdt_reset(connection).map_err(map_espflash)?
+        {
+            return Ok(false);
+        }
+        chip.rtc_wdt_reset(connection).map_err(map_espflash)?;
+        Ok(true)
     }
 }
 

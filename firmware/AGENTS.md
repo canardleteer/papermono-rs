@@ -24,7 +24,7 @@ excludes `simple-debug-fw` and `embassy-debug-fw`.
 | Path | Stack | First SKU | Status |
 | --- | --- | --- | --- |
 | `simple-debug/` | blocking `esp-hal` | `C153` default, `C153-Lite` via `--no-default-features --features lite` | Member. USB-Serial/JTAG hello / hb / edge. No I2C / EPD / latch |
-| `embassy-debug/` | `esp-hal` + Embassy | Unified `C153` + `C153-Lite` auto-detecting, pruned Lite via `--no-default-features --features lite` | Member. `image=embassy-debug`. Default `c153` + `touch` + `panel` + `sleep` + `radio` + `orient`. `mic` opt-in. Auto-detects C153 vs C153-Lite at boot via ST25R3916 I2C probe; filters UI cards dynamically. |
+| `embassy-debug/` | `esp-hal` + Embassy | Unified `C153` + `C153-Lite` auto-detecting, pruned Lite via `--no-default-features --features lite` | Member. `image=embassy-debug`. Default `c153` + `touch` + `panel` + `sleep` + `radio` + `orient`. `mic` and `bench` opt in. Auto-detects C153 and C153-Lite at boot via ST25R3916 I2C probe and filters UI cards. |
 
 `esp-idf-hal` remains a valid stack (hardware skill `rust.md`); it
 is not a first image. Default builds are unified and safe:

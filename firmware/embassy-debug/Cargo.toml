@@ -54,6 +54,8 @@ radio = [
 ]
 # Opt-in modem sleep in the ESP32-S3 BLE controller.
 ble-modem-sleep = ["radio"]
+# C153 unattended diagnostics. The build must also set PAPERMONO_BENCH=1.
+bench = ["c153", "sleep-cpu-powerdown", "radio"]
 
 [dependencies]
 esp-hal = { version = "~1.3.0", features = [
