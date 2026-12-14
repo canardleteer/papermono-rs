@@ -57,8 +57,8 @@ pub fn last_scene() -> Option<Scene> {
 const fn scene_byte(scene: Scene) -> u8 {
     match scene {
         Scene::Splash => 0,
-        Scene::LoraScan => 1,
-        Scene::Lora => 2,
+        Scene::MeshCoreListen => 1,
+        Scene::MeshCoreTest => 2,
         Scene::Nfc => 3,
         Scene::WifiAp => 4,
         Scene::WifiSurvey => 5,
@@ -74,8 +74,8 @@ const fn scene_byte(scene: Scene) -> u8 {
 const fn from_scene_byte(byte: u8) -> Option<Scene> {
     match byte {
         0 => Some(Scene::Splash),
-        1 => Some(Scene::LoraScan),
-        2 => Some(Scene::Lora),
+        1 => Some(Scene::MeshCoreListen),
+        2 => Some(Scene::MeshCoreTest),
         3 => Some(Scene::Nfc),
         4 => Some(Scene::WifiAp),
         5 => Some(Scene::WifiSurvey),

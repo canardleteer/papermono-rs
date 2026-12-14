@@ -101,6 +101,32 @@ pub const SYNC_WORD_MESHTASTIC: u16 = 0x24B4;
 /// Alternate network sync word alias (`0x24B4`).
 pub const SYNC_WORD_ALT: u16 = SYNC_WORD_MESHTASTIC;
 
+/// Center frequency for the PaperMono MeshCore diagnostics on the requested US profile.
+pub const MESHCORE_FREQ_HZ: u32 = 910_525_000;
+
+/// MeshCore starts RadioLib's SX1262 with its private LoRa network sync word.
+/// [MeshCore `CustomSX1262`](https://github.com/meshcore-dev/MeshCore/blob/main/src/helpers/radiolib/CustomSX1262.h).
+pub const MESHCORE_SYNC_WORD: u16 = SYNC_WORD_PRIVATE;
+
+/// SF7, 62.5 kHz, CR 4/5. Share the settings with the Semtech airtime calculation.
+#[must_use]
+pub fn meshcore_modulation() -> BaseBandModulationParams {
+    BaseBandModulationParams::new(SpreadingFactor::_7, Bandwidth::_62KHz, CodingRate::_4_5)
+}
+
+/// MeshCore's 16-symbol preamble, explicit length, normal IQ and payload CRC.
+/// RX supplies the maximum FIFO length and TX supplies the exact frame length.
+#[must_use]
+pub const fn meshcore_packet(payload_len: u8) -> LoRaPacketParams {
+    LoRaPacketParams {
+        preamble_symbols: 16,
+        implicit_header: false,
+        payload_len,
+        crc: true,
+        invert_iq: false,
+    }
+}
+
 // =========================================================================
 // US915 Channel Layout Constants
 // =========================================================================

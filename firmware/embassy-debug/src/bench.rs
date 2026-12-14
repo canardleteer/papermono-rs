@@ -14,7 +14,6 @@ use esp_hal::gpio::{Flex, Input};
 use esp_hal::rtc_cntl::sleep::{LightSleep, LowPower, RtcSleepConfig};
 use esp_hal::rtc_cntl::{wakeup_cause, WakeupSource};
 use m5stack_papermono_lite::display::OtpRefresh;
-use m5stack_papermono_lite::{addresses, ioe1, pmic};
 use papermono_log::LOG_PREFIX;
 
 use crate::{bench_gate, ioe, lora, panel, touch_bus};
@@ -159,24 +158,12 @@ pub(crate) fn panel_paint(scene: &str, started: Instant, result: &Result<(), pan
 /// Read the expander's sampled EPD_VDD_ENABLE and compare M5PM1 PWM0
 /// registers with the commanded duty. These are digital I2C readbacks.
 pub(crate) fn lamp(i2c: &mut ioe::SysI2c, stage: &str) {
-    let epd_vdd = ioe::read_input(i2c, ioe1::EPD_VDD_ENABLE)
-        .ok()
-        .map(u8::from);
-    let pwm = (|| {
-        let mut pm1 = m5stack_papermono_lite::m5pm1::M5pm1::new(i2c, addresses::M5PM1);
-        Ok::<_, esp_hal::i2c::master::Error>((
-            pm1.read_at(pmic::PWM0_L)?,
-            pm1.read_at(pmic::PWM0_HC)?,
-        ))
-    })()
-    .ok();
-    let duty = touch_bus::last_lamp();
-    let readback_ok = duty
-        .zip(pwm)
-        .is_some_and(|(duty, pwm)| pmic::pwm0_bytes(duty) == pwm);
+    let check = touch_bus::lamp_readback(i2c);
     record(format_args!(
-        "phase=lamp stage={stage} duty={duty:?} pwm_ok={} epd_vdd={epd_vdd:?}",
-        u8::from(readback_ok)
+        "phase=lamp stage={stage} duty={:?} pwm_ok={} epd_vdd={:?}",
+        check.duty,
+        u8::from(check.pwm_ok),
+        check.epd_vdd,
     ));
 }
 
@@ -205,9 +192,8 @@ pub(crate) async fn sleep_trials(lpwr: &mut LowPower<'static>, retention: &str) 
     }
 }
 
-/// Exercise passive SX1262 receive and one channel sweep. The two sessions
-/// finish their chip commands and await shutdown before sampling GPIO4 and
-/// GPIO21. Only the standalone GPIO4 guard future is cancelled.
+/// Exercise passive MeshCore reception and verify cleanup before sampling
+/// GPIO4 and GPIO21. Only the standalone GPIO4 guard future is cancelled.
 pub(crate) async fn lora(
     i2c: &mut ioe::SysI2c,
     btn_a: &Input<'static>,
@@ -215,27 +201,26 @@ pub(crate) async fn lora(
     tp: &mut Flex<'static>,
 ) {
     let started = Instant::now();
-    let rx = match lora::listen_rx_for(i2c, btn_a, btn_b, tp, LORA_WINDOW, false).await {
-        Ok(Some(_)) => "packet",
-        Ok(None) => "no_packet",
-        Err(lora::ListenError::Unavailable) => "unavailable",
-        Err(lora::ListenError::SessionFailed) => "failed",
-    };
-    report_lora(tp, "lora_rx", rx, started).await;
-
-    let started = Instant::now();
-    let sweep = {
+    let result = {
         let touch_irq = lora::arm_touch_stop(tp);
-        lora::run_scan_sweep(i2c, btn_a, btn_b, &touch_irq, false).await
+        let stop = || {
+            if btn_a.is_low() || btn_b.is_low() {
+                Some(lora::End::Navigation)
+            } else {
+                touch_irq.is_interrupt_set().then_some(lora::End::Touch)
+            }
+        };
+        lora::run(
+            i2c,
+            0,
+            crate::meshcore::Mode::Listen,
+            LORA_WINDOW,
+            None,
+            stop,
+        )
+        .await
     };
-    lora::set_scanning(false);
-    report_lora(
-        tp,
-        "lora_sweep",
-        if sweep { "ok" } else { "incomplete" },
-        started,
-    )
-    .await;
+    report_lora(tp, "meshcore_listen", result.end.token(), started).await;
 
     let armed = Cell::new(false);
     let guard = async {

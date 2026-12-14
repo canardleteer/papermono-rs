@@ -22,8 +22,10 @@ not default-members.
    PDM CLK/DAT here. Power is the M5PM1 button.
 4. **GPIO0 and GPIO3 are strapping pins.** GPIO0 is M5PM1
    `BOOT_OUT`; GPIO3 is BUTTON B (DOWN) / `USER_KEY2`.
-5. **Download mode is a power-button hold** (~2 s until the red
-   LED blinks), not DTR on a CH343.
+5. **Manual download mode is a power-button hold** (~2 s until
+   the red LED blinks). `cargo xtask flash-app --usb-reset` can
+   enter download mode through the native Espressif USB-Serial/JTAG
+   controller. Use the power button if USB entry is unavailable.
 6. **Snapshot first to preserve factory state.** The Wi-Fi/BLE MAC
    is burned in hardware eFuses and ESP-IDF auto-calibrates RF into
    NVS, but taking a snapshot preserves the stock partition layout,
@@ -66,6 +68,9 @@ in that message. The only in-repo device I/O is `cargo xtask`.
 Host-only (no port): `detect-connected` without `--probe`,
 `backup-factory-firmware --import`, `vet-idle-log`,
 `build-fw`, `ci`.
+
+Live `meshcore-check` also uses the USB session lock. Add `--active`
+only to run the signed advert and bounded Direct Pings.
 
 A device may be attached for unrelated reasons; ignore it. Never
 commit a MAC address, serial number, USB serial string, NVS blob,

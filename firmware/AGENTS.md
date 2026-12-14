@@ -63,6 +63,11 @@ from HAL `Trng` with `TrngSource`, then drop the TRNG and its temporary
 ADC entropy source before starting wireless hardware. Unseeded crypto RNG
 access must panic explicitly. Keep bonds in RAM and preserve CDC/GATT/UI
 behavior. The shared glue is tested by `xtask/tests/radio_crypto.rs`.
+Keep the BLE link state and card revision coherent so a touch on an old
+frame cannot close a new connection. Host checks live in
+`xtask/tests/embassy_ble_pairing.rs`.
+Request SMP pairing for a peer without a stored bond. For a known bond,
+serve GATT while the central starts link encryption with its saved key.
 Embassy Debug offers CPU power-down and BLE modem sleep as independent
 opt-ins. Use the [Embassy build settings](../docs/dependencies.md#optional-embassy-build-settings)
 for host-only builds and check both SKU layouts when changing internal RAM.
@@ -74,32 +79,22 @@ limit before marking the hotspot active. The hardware skill records the
 
 ## LoRa sessions
 
-The C153 path uses `sx1262-phy` via BSP re-exports and `RadioHooks`.
-Lend system I2C only during startup, shutdown and scheduled TX checks.
-Keep the existing on-demand ping, receive-window and sweep lifetimes.
-One active wrapper also supports sustained operation without antenna
-control changes between packets, standby or channel changes.
-Startup follows the current PaperMono LoRa tutorial's rail-first
-200 ms wait, 100 ms reset assertion and 200 ms after release, then
-BUSY readiness. Physical timing and recovery remain open on C153. See
-[LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora).
+C153 uses `sx1262-phy` via BSP re-exports and `RadioHooks`. Borrow system
+I2C for startup, shutdown and TX checks. Use the shared MeshCore preset
+for both cards. Startup follows the PaperMono rail-first reset timing
+and enters RC standby before sampling chip status. Retry one transient
+failure after verified shutdown. Replay the final state as `lora_boot`.
+A persistent boot fault disables the MeshCore actions.
 
-Initial verification interval is one. Failures emit typed `lora_control`
-warnings, invalidate readiness and run cleanup; `lora_session` totals
-include lifecycle checks. Both radio cards surface errors. Chip transfers use
-async SPI and cooperative BUSY polling. Compose NSS with
-`embedded-hal-bus::ExclusiveDevice`; keep caller access for recovery after a
-cancelled transfer. Await each command sequence before observing stop requests.
-During RX and scanning, arm the active-low GPIO4 falling edge while the UI task
-is inside the radio operation; clear it after cleanup so a short `[ STOP RX ]`
-or `[ STOP SCAN ]` touch is not lost between polls. Do not add system-I2C touch
-reads while the radio is active.
-Ping programs its 300 ms completion budget into the chip TX timer. Managed
-RX rejects CRC/header failures before FIFO reads, acknowledges observed IRQs,
-and applies RTC cleanup after timed RX or early stop. Preserve fractional
-metrics in `lora_metrics`; operation errors warn and trigger cleanup. Preserve
-PA/OCP, channels, payload and runtime C153 detection; compile-time Lite prunes
-both SX1262 crates.
+Keep PYG2 high throughout each session. Recheck the digital antenna
+controls on every TX. The hardware timer is calculated from frame
+airtime. Await complete async SPI3 sequences before acting on Stop.
+The UI latches a GPIO4 falling edge while it owns the radio window.
+After Stop, navigation, sleep, expiry or fault, await verified shutdown.
+MeshCore Listen sends zero RF frames. MeshCore Test announces once and
+answers only a directed TRACE to the boot-local identity during the
+window. The USB request uses these same sessions.
+[LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora).
 
 ## Firmware examples as tutorial code
 
@@ -172,7 +167,11 @@ open for both SKUs. Do not send a second bare Mode 1.
 Speed** catalog only (PaperMono lab, reference only). Not a
 timeout and not a `0x22` map.
 
-embassy-debug: tones use `GrayFull`. Splash / shapes /
+Embassy captures the visible card and orientation before composing the
+planes. Cache only the view that completes BUSY. Invalidate it on failed
+writes, sleep or out-of-band paints. Bluetooth keeps the old frame for
+up to 500 ms after a Disconnect request while advertising resumes.
+Tones use `GrayFull`. Splash / shapes /
 legend / bluetooth / wifi_survey / wifi_ap use
 `paint_mono_fast` (`MonoFull` then `Partial` within the budget).
 Same-card status redraws, orientation remaps, navigation and sleep

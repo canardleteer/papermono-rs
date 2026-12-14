@@ -59,7 +59,8 @@ The default firmware detects board hardware at startup and operates PaperMono
    (matching the official `M5PaperMono-UserDemo` `Hal::detectBoardVariant`
    hardware discriminator):
    - When detected (`C153`), the system initializes LoRa SPI and the full
-     11-card UI carousel (`Splash`, `LoraScan`, `Lora`, `Nfc`, `WifiAp`,
+     11-card UI carousel (`Splash`, `MeshCoreListen`, `MeshCoreTest`, `Nfc`,
+     `WifiAp`,
      `WifiSurvey`, `Bluetooth`, `Legend`, `Shapes`, `Tones`, `Targets`).
    - When unpopulated or NAK (`C153-Lite`), the board model is set to
      `PaperMonoLite`. All radio initialization is safely bypassed, leaving
@@ -76,10 +77,9 @@ The default firmware detects board hardware at startup and operates PaperMono
      an active antenna switch (`PYG2`) engaged only when the transceiver is
      powered. Startup, shutdown and every packet TX confirm antenna
      output mode, push-pull drive, latch and sampled level. Failed checks
-     block TX and show a radio error on the cards. These digital checks
-     do not measure RF-path performance. Chip transfers and BUSY waits yield;
-     the ping has a 300 ms hardware TX limit. Failed reads show a radio error
-     instead of a substitute signal reading.
+     block TX and show a radio error. MeshCore Listen is passive. MeshCore
+     Test sends one signed announcement and opens a 60-second TRACE window.
+     Each transmit timeout is calculated from the packet's airtime.
 3. **Compile-Time Pruning**: For users desiring minimal binary footprint or
    Lite-only builds, passing
    `--no-default-features --features lite` completely compiles out all
@@ -107,6 +107,7 @@ The default firmware detects board hardware at startup and operates PaperMono
   - [quick install](./docs/getting-started.md#path-a--without-embassy-simple-debug)
 - [embassy-rs](./firmware/embassy-debug)
   - [quick install](./docs/getting-started.md#path-b--with-embassy-embassy-debug)
+  - [MeshCore Listen and Test](docs/getting-started.md#check-meshcore-on-papermono)
   - [optional sleep and Wi-Fi builds](./docs/dependencies.md#optional-embassy-build-settings)
 
 The Embassy image uses panel OTP waveforms. After ten partial updates, the
@@ -120,8 +121,9 @@ From the repo root (`cargo xtask <subcommand>`).
 
 Live commands take `--port` or `ESPFLASH_PORT`; if unset they
 need exactly one Espressif USB-Serial/JTAG (`303a:1001`).
-QinHeng `1a86:55d3` is refused. Download is a power-button hold
-(~2 s until the red LED blinks), not DTR.
+QinHeng `1a86:55d3` is refused. Hold the red power button for about
+two seconds to enter download mode manually. `flash-app --usb-reset`
+can enter download mode through the native USB connection.
 
 | Command | USB? | Summary |
 | --- | --- | --- |
@@ -129,11 +131,12 @@ QinHeng `1a86:55d3` is refused. Download is a power-button hold
 | `backup-factory-firmware` | live dump yes; `--import` no | Named capture or `--as-original` under `developer-data/backups/`. Alias `backup-firmware` |
 | `confirm-factory-firmware` | yes | Compare live flash to that unit's original, or `--capture SLUG` |
 | `restore-factory-firmware` | yes | write-bin that unit's original or `--capture` (`--yes`). Never a full-chip erase |
-| `flash-app` | yes | Write and verify `--image FILE` in snapshot `factory`. Needs `--yes`. `--boot` attempts a watchdog restart after verification. `--force` checks live flash size and factory geometry for copied originals |
+| `flash-app` | yes | Write and verify `--image FILE` in snapshot `factory`. Needs `--yes`. `--usb-reset` enters download mode over native USB. `--boot` attempts a watchdog restart after verification. `--force` checks live flash size and factory geometry for copied originals |
 | `vet-idle-log` | no | Host-only idle grammar on a `monitor` capture |
 | `build-fw` | no | Build `simple-debug` or `embassy-debug`, package the application, and check it against the 15 MiB stock factory partition |
 | `ci` | no | Run the host and Xtensa checks. Add `--release-firmware` to build and validate the default and `lite` variants of both images |
 | `monitor` | yes | USB-Serial/JTAG listen at 115200 (usbfs). Short-press red if the board stays in download mode after `flash-app` |
+| `meshcore-check` | yes | C153 passive receive. Add `--active` to send an advert and up to three Direct Pings to verified peers |
 
 ## SKUs
 

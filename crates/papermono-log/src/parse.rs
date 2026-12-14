@@ -34,6 +34,8 @@ pub enum LineKind {
     Scene,
     /// Frontlight PWM duty (`lamp=`).
     Lamp,
+    /// Initial PWM0 and EPD supply-enable readbacks.
+    LampCheck,
     /// Buzzer volume percentage (`volume=`).
     Volume,
     /// Lite leftover MCU inputs (`leftover`).
@@ -68,6 +70,12 @@ pub enum LineKind {
     NfcApp,
     /// Stamp LoRa-1262 (SX1262) status (`lora`).
     Lora,
+    /// Cached RC standby and park result.
+    LoraBoot,
+    /// Failed LoRa operation, reason and retry decision.
+    LoraFault,
+    /// MeshCore session events, signal metrics and directed results.
+    MeshCore,
     /// Stamp LoRa-1262 (SX1262) packet transmission report (`lora_tx`).
     LoraTx,
     /// LoRa antenna-control evidence and warnings.
@@ -176,6 +184,7 @@ pub fn classify(body: &str) -> LineKind {
         "mic" => LineKind::Mic,
         "pcm" => LineKind::Pcm,
         "panel" => LineKind::Panel,
+        "lamp_check" => LineKind::LampCheck,
         "leftover" => LineKind::Leftover,
         "wifi" => LineKind::Wifi,
         "ble" => LineKind::Ble,
@@ -183,7 +192,7 @@ pub fn classify(body: &str) -> LineKind {
         "sleep" => LineKind::Sleep,
         "wake" => LineKind::Wake,
         "snowflake" => LineKind::Snowflake,
-        "pair" => LineKind::Pair,
+        "pair" | "pair_paint" => LineKind::Pair,
         "wifi_survey" => LineKind::WifiSurvey,
         "wifi_ap" => LineKind::WifiAp,
         "wifi_http" => LineKind::WifiHttp,
@@ -192,6 +201,9 @@ pub fn classify(body: &str) -> LineKind {
         "nfc_tag" => LineKind::NfcTag,
         "nfc_app" => LineKind::NfcApp,
         "lora" => LineKind::Lora,
+        "lora_boot" => LineKind::LoraBoot,
+        "lora_fault" | "lora_startup" => LineKind::LoraFault,
+        "meshcore" => LineKind::MeshCore,
         "lora_control" => LineKind::LoraControl,
         "lora_session" => LineKind::LoraSession,
         "lora_tx" => LineKind::LoraTx,

@@ -48,6 +48,8 @@ each observation. Remaining questions live in
    USB, factory-image, and peripheral results on both
    SKUs. Name the SKU. A result on one variant does not confirm
    the other.
+   See the [USB observations](references/measure.md#usb-and-silicon) for
+   the native download entry verified on `C153`.
 4. **Enclosure** —
    [references/enclosure.md](references/enclosure.md). Where keys,
    USB-C, and the SD slot sit. Vendored product photos:
@@ -86,6 +88,10 @@ each observation. Remaining questions live in
    uses normal OTP paints and the M5PM1 lamp sleep sequence, then runs RTC
    timer trials, passive LoRa, and Wi-Fi and BLE checks in a single boot.
    See the [observed C153 results](references/measure.md#c153-embassy-bench).
+   For an attended BLE check, use the Bluetooth card's
+   [Disconnect control](../../../firmware/embassy-debug/README.md#step-4-change-cards)
+   and observe the return to advertising. Reconnect within the same boot
+   to verify that the saved bond resumes encryption.
 10. **External sources** — FreeInk PaperMono board profile:
     [resources/external.md](resources/external.md).
 
@@ -434,6 +440,17 @@ The retained +14 power command and legacy PA names do not establish
 measured +14 dBm RF output. Current Stamp connector variants and legacy
 module controls must not replace PaperMono's own wiring references.
 
+## MeshCore on C153
+
+Execute RC standby before the boot status check. A transient startup
+failure can retry once after parked-state verification. The MeshCore
+cards share 910.525 MHz, 62.5 kHz, SF7, CR 4/5, normal IQ, an explicit
+header, CRC, a 16-symbol preamble and the private-network sync word.
+The C153 BSP owns the preset and shares it with the TX airtime
+calculation. Listen is passive. Test is bounded and uses GPIO4 to latch
+a stop touch between complete chip operations.
+[MeshCore radio settings](https://github.com/meshcore-dev/MeshCore/blob/main/src/helpers/radiolib/CustomSX1262.h).
+
 ## Async SX1262 commands
 
 The shared Git pin in the [SX1262 driver manifest](../../../crates/sx1262-phy/Cargo.toml)
@@ -443,7 +460,7 @@ See the [encoding map](resources/stamp-lora-1262.md#session-control-and-confirma
 and [source comparison](references/sources.md#sx1262-ldro-reference).
 The generic chip wrapper uses awaited SPI devices and cooperative BUSY delays.
 Board pin/rail policy stays in `RadioHooks`; firmware composes NSS and retains
-it for cancellation recovery. A receive or sweep guard disables and clears
+it for cancellation recovery. The MeshCore session guard disables and clears
 the FT6336G GPIO4 interrupt when the session scope ends. TX requires a
 nonzero hardware timer. The default
 BUSY delay budget is 100 ms with one-ms polls, plus a one-us NSS settling delay;

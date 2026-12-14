@@ -27,6 +27,8 @@ pub struct FlashAppOptions<'a> {
     pub capture: Option<&'a str>,
     /// Allow the copied-original identity override.
     pub force: bool,
+    /// Request download mode over native USB-Serial/JTAG before probing.
+    pub usb_reset: bool,
     /// Request a guarded watchdog restart after the write verifies.
     pub boot: bool,
 }
@@ -67,7 +69,7 @@ pub fn flash_app<D: DeviceIo>(
             yes,
             capture,
             force,
-            boot: false,
+            ..FlashAppOptions::default()
         },
     )
     .map(|_| ())
@@ -87,6 +89,13 @@ pub fn flash_app_with_options<D: DeviceIo>(
     }
     if options.force && options.capture.is_some() {
         return Err(Error::ForceWithCapture);
+    }
+    let bytes = fs::read(image)?;
+    if bytes.is_empty() || bytes.starts_with(&ELF_MAGIC) {
+        return Err(Error::ImageNotApp);
+    }
+    if options.usb_reset {
+        device.enter_usb_download(port)?;
     }
     let (_, board) = crate::detect::read_live_board(device, port)?;
     let snapshot = if let Some(slug) = options.capture {
@@ -121,8 +130,13 @@ pub fn flash_app_with_options<D: DeviceIo>(
     if factory.offset < FACTORY_MIN_OFFSET {
         return Err(Error::UnsafeFactoryOffset(factory.offset));
     }
-    let bytes = fs::read(image)?;
-    validate_app_image(&bytes, factory.size)?;
+    let size = bytes.len() as u64;
+    if size > u64::from(factory.size) {
+        return Err(Error::ImageTooLarge {
+            size,
+            max: factory.size,
+        });
+    }
     device.write_bin(port, factory.offset, image)?;
     if !options.boot {
         return Ok(AppBoot::NotRequested);
@@ -181,20 +195,6 @@ fn checked_factory_geometry(
         });
     }
     Ok((factory.offset, factory.size))
-}
-
-fn validate_app_image(bytes: &[u8], factory_size: u32) -> Result<(), Error> {
-    if bytes.is_empty() || bytes.starts_with(&ELF_MAGIC) {
-        return Err(Error::ImageNotApp);
-    }
-    let size = bytes.len() as u64;
-    if size > u64::from(factory_size) {
-        return Err(Error::ImageTooLarge {
-            size,
-            max: factory_size,
-        });
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -344,6 +344,27 @@ mod tests {
                 (_, true, Err(_)) => assert!(matches!(result, Err(Error::AppWrittenBootFailed(_)))),
             }
         }
+    }
+
+    #[test]
+    fn usb_reset_failure_prevents_flash_write() {
+        let (_tmp, layout, mock) =
+            mock_and_original(dump_with_factory(FACTORY_MIN_OFFSET, "factory"));
+        let image = write_image(layout.developer_data_root.as_path(), &[0xAA]);
+        let error = flash_app_with_options(
+            &mock,
+            &layout,
+            "PORT",
+            &image,
+            FlashAppOptions {
+                yes: true,
+                usb_reset: true,
+                ..FlashAppOptions::default()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("native USB download reset"));
+        assert!(mock.borrow().writes.is_empty());
     }
 
     #[test]

@@ -25,10 +25,8 @@
 //!   space into the dual-plane framebuffers.
 //! - **Eleven-Card Walkthrough**:
 //!   1. `Splash`: Displays the Rust Ferris mascot and navigation hints.
-//!   2. `LoraScan`: Sweeps 104 channels across the US915 band for Meshtastic
-//!      activity and packet bursts.
-//!   3. `Lora`: Interactive LoRa transceiver card with bench-safe TX ping
-//!      and packet sniffer.
+//!   2. `MeshCore Listen`: Reports packets and signal metrics from passive reception.
+//!   3. `MeshCore Test`: Sends a signed advert and opens a directed TRACE reply window.
 //!   4. `Nfc`: ST25R3916 near field communication tag detection and polling.
 //!   5. `WifiAp`: Runs WPA2-Personal SoftAP with DHCP and serves JSON system
 //!      stats over HTTP.
@@ -51,12 +49,12 @@ use embedded_graphics::mono_font::ascii::FONT_10X20;
 use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use embedded_graphics::text::{Alignment, Text};
+use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use m5stack_papermono_lite::display::{self, set_gray_page, PageRotation};
 use m5stack_papermono_lite::pmic;
-use papermono_log::{ChargeSample, Scene};
+use papermono_log::ChargeSample;
 
-use crate::radio::{BlePairStatus, HotspotState, WifiMode};
+use crate::radio::{BlePairStatus, HotspotState, WifiApStatus, WifiMode, WifiSurveyData};
 
 /// 360×240 packed 1bpp bitmap of Ferris the Rust mascot.
 /// Provenance: Generated from SVG via `cargo xtask encode-assets` (see `assets/SOURCE.md`).
@@ -72,58 +70,110 @@ const _: () = assert!(FERRIS_W.is_multiple_of(8));
 /// baseline, so a line that must clear the glyph uses this plus spacing.
 const GLYPH_H: i32 = 20;
 
-/// Renders the requested interactive card scene into dual-plane framebuffers.
-///
-/// All drawing uses page coordinates for `rotation`; physical USB-down plane
-/// writes happen only inside [`set_gray_page`]. Returns the benchmark render
-/// duration in microseconds if the scene computes one.
-pub fn render(
-    scene: Scene,
+/// Captured contents of one card. The renderer holds no shared radio or
+/// I2C state while composing the e-paper planes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Card {
+    /// Static Ferris title.
+    Splash,
+    /// Geometry and rendering benchmark.
+    Shapes,
+    /// Legend and visible PMIC measurements.
+    Legend(Option<LegendCharge>),
+    /// BLE status and passkey as captured by the UI.
+    Bluetooth(BlePairStatus),
+    /// Wi-Fi survey mode and the captured results table.
+    WifiSurvey(WifiMode, Option<WifiSurveyData>),
+    /// SoftAP state and displayed telemetry.
+    WifiAp(WifiApStatus),
+    /// ST25R3916 status and the last tag result.
+    Nfc(crate::nfc::NfcCardState),
+    /// MeshCore state for the C153 SX1262 session.
+    #[cfg(feature = "c153")]
+    MeshCore {
+        /// Identifies which MeshCore card is visible.
+        test: bool,
+        /// Current session state for this card.
+        state: MeshState,
+        /// Most recent fault and whether startup left a usable chip.
+        fault: Option<crate::lora::Fault>,
+        /// The boot probe verified an operational radio and parked it.
+        available: bool,
+    },
+    /// Compile-time Lite never offers an SX1262 action.
+    #[cfg(not(feature = "c153"))]
+    MeshCoreUnavailable,
+    /// Static four-tone calibration.
+    Tones,
+    /// The target walker owns rendering after its monochrome clear.
+    Targets,
+}
+
+/// Measurements that the legend actually renders from the PMIC sample.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegendCharge {
+    /// Battery voltage in millivolts.
+    vbat: u16,
+    /// Input voltage in millivolts.
+    vin: u16,
+    /// Whether USB input is present according to the M5PM1.
+    usb: bool,
+}
+
+impl From<ChargeSample> for LegendCharge {
+    /// Project the charge sample to pixels, ignoring unused status bits.
+    fn from(c: ChargeSample) -> Self {
+        Self {
+            vbat: c.vbat,
+            vin: c.vin,
+            usb: (c.src & pmic::PWR_SRC_VIN != 0) || c.vin >= pmic::VIN_PRESENT_MV,
+        }
+    }
+}
+
+/// Snapshot displayed by a MeshCore card before, during, and after a session.
+#[cfg(feature = "c153")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MeshState {
+    /// The radio is parked and the card can start a new window.
+    Idle,
+    /// A Stop tap or navigation can end the bounded session.
+    Running,
+    /// Last completed packet totals and shutdown result for this card.
+    Finished(crate::lora::Finished),
+}
+
+/// Renders captured values into the dual SPI2 planes in page coordinates.
+/// Returns the diagnostic render duration for Shapes.
+pub(crate) fn render(
+    card: Card,
     bw: &mut [u8],
     red: &mut [u8],
-    charge: Option<ChargeSample>,
     rotation: PageRotation,
 ) -> Option<u32> {
-    match scene {
-        Scene::Splash => {
-            draw_splash(bw, red, rotation);
-            None
+    match card {
+        Card::Splash => draw_splash(bw, red, rotation),
+        Card::Shapes => return Some(draw_shapes(bw, red, rotation)),
+        Card::Legend(charge) => draw_legend(bw, red, charge, rotation),
+        Card::Bluetooth(status) => draw_bluetooth(bw, red, rotation, status),
+        Card::WifiSurvey(mode, data) => draw_wifi_survey(bw, red, rotation, mode, data),
+        Card::WifiAp(status) => draw_wifi_ap(bw, red, rotation, status),
+        Card::Nfc(state) => draw_nfc(bw, red, rotation, state),
+        #[cfg(feature = "c153")]
+        Card::MeshCore {
+            test,
+            state,
+            fault,
+            available,
+        } => {
+            draw_meshcore(bw, red, rotation, test, state, fault, available);
         }
-        Scene::Shapes => Some(draw_shapes(bw, red, rotation)),
-        Scene::Legend => {
-            draw_legend(bw, red, charge, rotation);
-            None
-        }
-        Scene::Bluetooth => {
-            draw_bluetooth(bw, red, rotation);
-            None
-        }
-        Scene::WifiSurvey => {
-            draw_wifi_survey(bw, red, rotation);
-            None
-        }
-        Scene::WifiAp => {
-            draw_wifi_ap(bw, red, rotation);
-            None
-        }
-        Scene::Nfc => {
-            draw_nfc(bw, red, rotation);
-            None
-        }
-        Scene::LoraScan => {
-            draw_lora_scan(bw, red, rotation);
-            None
-        }
-        Scene::Lora => {
-            draw_lora(bw, red, rotation, crate::lora::card_state());
-            None
-        }
-        Scene::Tones => {
-            draw_tones(bw, red, rotation);
-            None
-        }
-        Scene::Targets => None,
+        #[cfg(not(feature = "c153"))]
+        Card::MeshCoreUnavailable => clear(bw, red, display::GRAY_WHITE, rotation),
+        Card::Tones => draw_tones(bw, red, rotation),
+        Card::Targets => {}
     }
+    None
 }
 
 /// Renders the sleep screen notice before the device enters low-power light sleep.
@@ -165,7 +215,7 @@ pub fn draw_sleeping(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
 /// `(60, 660, 360, 56)` band on a 480×800 page; landscape anchors the same
 /// sized control near the bottom of the 800×480 page.
 #[must_use]
-pub fn wifi_action_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
+pub fn bottom_action_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
     let (pw, ph) = rotation.page_size();
     let x = 60;
     let w = pw.saturating_sub(120);
@@ -181,12 +231,12 @@ pub fn wifi_action_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
 
 /// Page-space touch hit test for the Wi-Fi survey/AP start/stop button.
 ///
-/// Uses the same geometry as [`wifi_action_rect`] with a small pad so finger
+/// Uses the same geometry as [`bottom_action_rect`] with a small pad so finger
 /// contacts near the stroke still register (matches the prior ui.rs band of
 /// roughly `x ∈ [50, pw−50]`, `y ∈ [ph−150, ph−60]` on portrait).
 #[must_use]
-pub fn wifi_action_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
-    let (x, y, w, h) = wifi_action_rect(rotation);
+pub fn bottom_action_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
+    let (x, y, w, h) = bottom_action_rect(rotation);
     let x0 = x.saturating_sub(10);
     let y0 = y.saturating_sub(10);
     let x1 = x.saturating_add(w).saturating_add(10);
@@ -213,84 +263,6 @@ pub fn nfc_action_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
 #[must_use]
 pub fn nfc_action_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
     let (x, y, w, h) = nfc_action_rect(rotation);
-    let x0 = x.saturating_sub(10);
-    let y0 = y.saturating_sub(10);
-    let x1 = x.saturating_add(w).saturating_add(10);
-    let y1 = y.saturating_add(h).saturating_add(10);
-    px >= x0 && px < x1 && py >= y0 && py < y1
-}
-
-/// Layout geometry of the LoRa scanner [ START SCAN ] / [ STOP SCAN ] action button in page space.
-#[allow(dead_code)]
-#[must_use]
-pub fn lora_scan_action_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
-    let (pw, ph) = rotation.page_size();
-    let x = 60;
-    let w = pw.saturating_sub(120);
-    let h = 56;
-    let y = if rotation.is_portrait() {
-        ph.saturating_sub(140)
-    } else {
-        ph.saturating_sub(100)
-    };
-    (x, y, w, h)
-}
-
-/// Page-space touch hit test for the LoRa scanner action button.
-#[allow(dead_code)]
-#[must_use]
-pub fn lora_scan_action_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
-    let (x, y, w, h) = lora_scan_action_rect(rotation);
-    let x0 = x.saturating_sub(10);
-    let y0 = y.saturating_sub(10);
-    let x1 = x.saturating_add(w).saturating_add(10);
-    let y1 = y.saturating_add(h).saturating_add(10);
-    px >= x0 && px < x1 && py >= y0 && py < y1
-}
-
-/// Layout geometry of the LoRa [ TX PING ] action button in page space.
-#[must_use]
-pub fn lora_tx_btn_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
-    let (pw, ph) = rotation.page_size();
-    if rotation.is_portrait() {
-        let w = (pw.saturating_sub(100)) / 2;
-        (40, ph.saturating_sub(140), w, 56)
-    } else {
-        let w = (pw.saturating_sub(100)) / 2;
-        (40, ph.saturating_sub(100), w, 56)
-    }
-}
-
-/// Layout geometry of the LoRa [ LISTEN RX ] action button in page space.
-#[must_use]
-pub fn lora_rx_btn_rect(rotation: PageRotation) -> (u16, u16, u16, u16) {
-    let (pw, ph) = rotation.page_size();
-    if rotation.is_portrait() {
-        let w = (pw.saturating_sub(100)) / 2;
-        let x = 40 + w + 20;
-        (x, ph.saturating_sub(140), w, 56)
-    } else {
-        let w = (pw.saturating_sub(100)) / 2;
-        let x = 40 + w + 20;
-        (x, ph.saturating_sub(100), w, 56)
-    }
-}
-
-/// Page-space touch hit test for the LoRa [ TX PING ] button.
-#[must_use]
-pub fn lora_tx_btn_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
-    let (x, y, w, h) = lora_tx_btn_rect(rotation);
-    let x0 = x.saturating_sub(10);
-    let y0 = y.saturating_sub(10);
-    let x1 = x.saturating_add(w).saturating_add(10);
-    let y1 = y.saturating_add(h).saturating_add(10);
-    px >= x0 && px < x1 && py >= y0 && py < y1
-}
-
-/// Page-space touch hit test for the LoRa [ LISTEN RX ] button.
-#[must_use]
-pub fn lora_rx_btn_hit(px: u16, py: u16, rotation: PageRotation) -> bool {
-    let (x, y, w, h) = lora_rx_btn_rect(rotation);
     let x0 = x.saturating_sub(10);
     let y0 = y.saturating_sub(10);
     let x1 = x.saturating_add(w).saturating_add(10);
@@ -485,7 +457,7 @@ fn draw_shapes(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) -> u32 {
 fn draw_legend(
     bw: &mut [u8],
     red: &mut [u8],
-    charge: Option<ChargeSample>,
+    charge: Option<LegendCharge>,
     rotation: PageRotation,
 ) {
     clear(bw, red, display::GRAY_WHITE, rotation);
@@ -537,8 +509,7 @@ fn draw_legend(
     let (pct, vbat, vin, usb) = match charge {
         Some(c) => {
             let pct = pmic::battery_percent(c.vbat);
-            let usb = (c.src & pmic::PWR_SRC_VIN != 0) || (c.vin >= pmic::VIN_PRESENT_MV);
-            (Some(pct), c.vbat, c.vin, usb)
+            (Some(pct), c.vbat, c.vin, c.usb)
         }
         None => (None, 0, 0, false),
     };
@@ -665,17 +636,18 @@ fn draw_legend(
 ///   - Highlighted status outline box (280x45 px) for terminal states ("SUCCESS" or "FAILED").
 ///   - Descriptive explanation line (e.g. "Why: Passkey entry failed / canceled").
 ///   - Contextual troubleshooting guidance for the user.
-/// - **Tutorial Walkthrough (y = 510..680)**: Step-by-step instructions for pairing from a phone.
+/// - **Pairing controls (y = 480..680)**: Discovery instructions while idle
+///   and a Disconnect touch target while a BLE link is open.
 /// - **Footer (y = 720..800)**: Dividing rule and button navigation prompts (Button A / B).
 ///
 /// # Rendering Architecture
 /// Primitives (lines, boxes) are drawn first to avoid overdrawing text ink. All typography
 /// is rendered via a single [`GrayInk`] rasterizer using [`FONT_10X20`]. Metric text strings
 /// are formatted into small stack buffers via [`BufWriter`] without heap allocation.
-fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
+fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation, status: BlePairStatus) {
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let status = crate::radio::pair_status();
     let layout = BleLayout::for_rotation(rotation);
+    let disconnect = status.can_disconnect().then(|| layout.disconnect_rect());
 
     // 1. Draw structural lines and frames
     fill_rect(
@@ -787,6 +759,10 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
         rotation,
     );
 
+    if let Some((x, y, w, h)) = disconnect {
+        stroke_rect(bw, red, x, y, w, h, display::GRAY_BLACK, rotation);
+    }
+
     fill_rect(
         bw,
         red,
@@ -820,8 +796,10 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
     .draw(&mut ink);
 
     let instruction = match status {
+        BlePairStatus::Starting => "Starting Bluetooth advertising",
         BlePairStatus::Pairing(_) => "Enter this PIN code on your phone:",
         BlePairStatus::Success => "Device paired and connected!",
+        BlePairStatus::Disconnecting => "Closing Bluetooth connection",
         BlePairStatus::Failed(_) => "Pairing attempt failed",
         BlePairStatus::Connected => "Connecting, negotiating pairing...",
         BlePairStatus::Advertising => "Discoverable as 'PaperMono'",
@@ -925,7 +903,7 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
                 .draw(&mut ink);
             }
             let _ = Text::with_alignment(
-                "Retry pairing from phone settings.",
+                "Pair again when ready.",
                 Point::new(cx, layout.status_hint_y),
                 style,
                 Alignment::Center,
@@ -934,7 +912,7 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
         }
         BlePairStatus::Connected => {
             let _ = Text::with_alignment(
-                "Status: Phone connected",
+                "Device connected",
                 Point::new(cx, layout.status_text_y),
                 style,
                 Alignment::Center,
@@ -966,7 +944,7 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
         }
         BlePairStatus::Advertising => {
             let _ = Text::with_alignment(
-                "Status: Ready to pair",
+                "Ready to pair",
                 Point::new(cx, layout.status_text_y),
                 style,
                 Alignment::Center,
@@ -989,37 +967,51 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
             )
             .draw(&mut ink);
         }
+        BlePairStatus::Starting | BlePairStatus::Disconnecting => {}
     }
 
-    let _ = Text::with_alignment(
-        "HOW TO PAIR",
-        Point::new(cx, layout.howto_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
+    if let Some((_, y, _, h)) = disconnect {
+        let _ = Text::with_text_style(
+            "DISCONNECT",
+            Point::new(cx, i32::from(y + h / 2)),
+            style,
+            TextStyleBuilder::new()
+                .alignment(Alignment::Center)
+                .baseline(Baseline::Middle)
+                .build(),
+        )
+        .draw(&mut ink);
+    } else if status == BlePairStatus::Advertising {
+        let _ = Text::with_alignment(
+            "HOW TO PAIR",
+            Point::new(cx, layout.howto_y),
+            style,
+            Alignment::Center,
+        )
+        .draw(&mut ink);
 
-    let steps = [
-        "1. Open Settings -> Bluetooth on phone",
-        "2. Select 'PaperMono' under devices",
-        "3. Wait for pairing passkey prompt",
-        "4. Enter the 6-digit PIN shown above",
-    ];
-    if rotation.is_portrait() {
-        let mut step_y = layout.step_y0;
-        for step in steps {
-            let _ =
-                Text::new(step, Point::new(i32::from(layout.step_x), step_y), style).draw(&mut ink);
-            step_y += 35;
-        }
-    } else {
-        // Two columns so the 480-tall landscape page keeps the footer.
-        for (i, step) in steps.iter().enumerate() {
-            let col = i32::try_from(i % 2).unwrap_or(0);
-            let row = i32::try_from(i / 2).unwrap_or(0);
-            let x = i32::from(layout.step_x) + col * 380;
-            let y = layout.step_y0 + row * 32;
-            let _ = Text::new(step, Point::new(x, y), style).draw(&mut ink);
+        let steps = [
+            "1. Open Bluetooth on your device",
+            "2. Connect to PaperMono",
+            "3. Wait for the passkey prompt",
+            "4. Enter the 6-digit PIN shown above",
+        ];
+        if rotation.is_portrait() {
+            let mut step_y = layout.step_y0;
+            for step in steps {
+                let _ = Text::new(step, Point::new(i32::from(layout.step_x), step_y), style)
+                    .draw(&mut ink);
+                step_y += 35;
+            }
+        } else {
+            // Two columns so the 480-tall landscape page keeps the footer.
+            for (i, step) in steps.iter().enumerate() {
+                let col = i32::try_from(i % 2).unwrap_or(0);
+                let row = i32::try_from(i / 2).unwrap_or(0);
+                let x = i32::from(layout.step_x) + col * 380;
+                let y = layout.step_y0 + row * 32;
+                let _ = Text::new(step, Point::new(x, y), style).draw(&mut ink);
+            }
         }
     }
 
@@ -1030,6 +1022,12 @@ fn draw_bluetooth(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
         Alignment::Center,
     )
     .draw(&mut ink);
+}
+
+/// Test a page-space contact against the same rectangle drawn on glass.
+pub(crate) fn bluetooth_disconnect_hit(x: u16, y: u16, rotation: PageRotation) -> bool {
+    let (left, top, width, height) = BleLayout::for_rotation(rotation).disconnect_rect();
+    (left..left + width).contains(&x) && (top..top + height).contains(&y)
 }
 
 /// Page-space geometry for the Bluetooth card (portrait 480×800 vs landscape 800×480).
@@ -1103,6 +1101,22 @@ struct BleLayout {
 }
 
 impl BleLayout {
+    /// Center the touch target in the pairing controls area in either orientation.
+    fn disconnect_rect(&self) -> (u16, u16, u16, u16) {
+        /// Width of the Disconnect control in page pixels.
+        const WIDTH: u16 = 220;
+        /// Height of the touch target in page pixels.
+        const HEIGHT: u16 = 56;
+        /// Gap from the controls divider to the button in either orientation.
+        const TOP_MARGIN: u16 = 18;
+        (
+            self.cx as u16 - WIDTH / 2,
+            self.tutorial_bar_y + TOP_MARGIN,
+            WIDTH,
+            HEIGHT,
+        )
+    }
+
     /// Pick the portrait or landscape constant table for this hold.
     fn for_rotation(rotation: PageRotation) -> Self {
         let (page_w, _) = rotation.page_size();
@@ -1187,13 +1201,17 @@ impl BleLayout {
 ///
 /// Portrait keeps the historical 480×800 document. Landscape uses `page_w` /
 /// `page_h` for rules and footer, tightens vertical spacing, keeps guide lines
-/// ≤40 glyphs, and anchors the touch button via [`wifi_action_rect`].
-fn draw_wifi_survey(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
+/// ≤40 glyphs, and anchors the touch button via [`bottom_action_rect`].
+fn draw_wifi_survey(
+    bw: &mut [u8],
+    red: &mut [u8],
+    rotation: PageRotation,
+    mode: WifiMode,
+    survey: Option<WifiSurveyData>,
+) {
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let mode = crate::radio::wifi_mode();
-    let survey = crate::radio::wifi_survey_data();
     let layout = WifiCardLayout::survey(rotation);
-    let (btn_x, btn_y, btn_w, btn_h) = wifi_action_rect(rotation);
+    let (btn_x, btn_y, btn_w, btn_h) = bottom_action_rect(rotation);
 
     fill_rect(
         bw,
@@ -1491,12 +1509,11 @@ fn draw_wifi_survey(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
 ///
 /// Portrait keeps the historical 480×800 document. Landscape compresses vertical
 /// spacing, shortens guide lines to ≤40 glyphs, and anchors the touch button via
-/// [`wifi_action_rect`].
-fn draw_wifi_ap(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
+/// [`bottom_action_rect`].
+fn draw_wifi_ap(bw: &mut [u8], red: &mut [u8], rotation: PageRotation, status: WifiApStatus) {
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let status = crate::radio::wifi_ap_status();
     let layout = WifiCardLayout::hotspot(rotation);
-    let (btn_x, btn_y, btn_w, btn_h) = wifi_action_rect(rotation);
+    let (btn_x, btn_y, btn_w, btn_h) = bottom_action_rect(rotation);
 
     fill_rect(
         bw,
@@ -1856,7 +1873,7 @@ impl WifiCardLayout {
         let cx = i32::from(page_w / 2);
         let rule_x = 30;
         let rule_w = page_w.saturating_sub(60);
-        let (_, btn_y, _, _) = wifi_action_rect(rotation);
+        let (_, btn_y, _, _) = bottom_action_rect(rotation);
         if rotation.is_portrait() {
             Self {
                 cx,
@@ -1974,7 +1991,7 @@ impl WifiCardLayout {
     fn hotspot(rotation: PageRotation) -> Self {
         let (page_w, page_h) = rotation.page_size();
         let cx = i32::from(page_w / 2);
-        let (_, btn_y, _, _) = wifi_action_rect(rotation);
+        let (_, btn_y, _, _) = bottom_action_rect(rotation);
         if rotation.is_portrait() {
             Self {
                 cx,
@@ -2090,11 +2107,15 @@ impl WifiCardLayout {
 }
 
 /// Renders Card 3: ST25R3916 Near Field Communication (NFC) tag detection and identity.
-fn draw_nfc(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
+fn draw_nfc(
+    bw: &mut [u8],
+    red: &mut [u8],
+    rotation: PageRotation,
+    state: crate::nfc::NfcCardState,
+) {
     use crate::nfc::NfcCardState;
 
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let state = crate::nfc::card_state();
     let (pw, ph) = rotation.page_size();
     let cx = i32::from(pw) / 2;
     let (btn_x, btn_y, btn_w, btn_h) = nfc_action_rect(rotation);
@@ -2495,850 +2516,110 @@ fn draw_nfc(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
     .draw(&mut ink);
 }
 
-/// Renders Card 2: Stamp LoRa-1262 (SX1262) US915 channel scan and packet monitor.
-fn draw_lora_scan(bw: &mut [u8], red: &mut [u8], rotation: PageRotation) {
-    clear(bw, red, display::GRAY_WHITE, rotation);
-    let scan_data = crate::lora::lora_scan_data();
-    let (pw, ph) = rotation.page_size();
-    let cx = i32::from(pw) / 2;
-    let (btn_x, btn_y, btn_w, btn_h) = lora_scan_action_rect(rotation);
-
-    let rule_x = 40;
-    let rule_w = pw.saturating_sub(80);
-    let header_bar_y = if rotation.is_portrait() { 52 } else { 42 };
-
-    // 1. Structural lines and frames
-    fill_rect(
-        bw,
-        red,
-        rule_x,
-        header_bar_y,
-        rule_w,
-        2,
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    let banner_y = header_bar_y + 16;
-    let banner_h = 36;
-    stroke_rect(
-        bw,
-        red,
-        rule_x,
-        banner_y,
-        rule_w,
-        banner_h,
-        display::GRAY_BLACK,
-        rotation,
-    );
-    stroke_rect(
-        bw,
-        red,
-        rule_x.saturating_add(2),
-        banner_y.saturating_add(2),
-        rule_w.saturating_sub(4),
-        banner_h.saturating_sub(4),
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    // Guide section rule in portrait
-    if rotation.is_portrait() {
-        let guide_div_y = 350;
-        fill_rect(
-            bw,
-            red,
-            rule_x,
-            guide_div_y,
-            rule_w,
-            1,
-            display::GRAY_LIGHT,
-            rotation,
-        );
-    }
-
-    // Action button double-stroke frames
-    stroke_rect(
-        bw,
-        red,
-        btn_x,
-        btn_y,
-        btn_w,
-        btn_h,
-        display::GRAY_BLACK,
-        rotation,
-    );
-    stroke_rect(
-        bw,
-        red,
-        btn_x.saturating_add(2),
-        btn_y.saturating_add(2),
-        btn_w.saturating_sub(4),
-        btn_h.saturating_sub(4),
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    // 2. Text rendering with GrayInk
-    let mut ink = GrayInk::new(bw, red, rotation);
-    let style = MonoTextStyle::new(&FONT_10X20, BinaryColor::On);
-
-    let title_y = if rotation.is_portrait() { 40 } else { 30 };
-    let _ = Text::with_alignment(
-        "US915 LORA CHANNEL SCAN",
-        Point::new(cx, title_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    let mut banner_buf = [0u8; 64];
-    let banner_str = {
-        let mut w = BufWriter {
-            buf: &mut banner_buf,
-            pos: 0,
-        };
-        if crate::lora::control_failed() {
-            let _ = write!(w, "[ RADIO ERROR - CHECK SERIAL ]");
-        } else if scan_data.scanning {
-            let _ = write!(
-                w,
-                "[ SCANNING 104 CHANNELS (PASS {}) ]",
-                scan_data.sweeps + 1
-            );
-        } else if scan_data.sweeps > 0 {
-            let _ = write!(w, "[ SCAN PAUSED - {} PASSES COMPLETE ]", scan_data.sweeps);
-        } else {
-            let _ = write!(w, "[ SCAN IDLE - TAP START ]");
-        }
-        let pos = w.pos;
-        core::str::from_utf8(&banner_buf[..pos]).unwrap_or("[ SCAN IDLE ]")
-    };
-    let banner_text_y = i32::from(banner_y) + 24;
-    let _ = Text::with_alignment(
-        banner_str,
-        Point::new(cx, banner_text_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    // Metrics & Details
-    let content_start_y = i32::from(banner_y + banner_h) + 26;
-    let mut line_buf = [0u8; 64];
-
-    // Summary line 1: Sweeps & Total Packets
-    {
-        let mut w = BufWriter {
-            buf: &mut line_buf,
-            pos: 0,
-        };
-        let _ = write!(
-            w,
-            "Sweeps: {}  |  Packets Heard: {}",
-            scan_data.sweeps, scan_data.total_packets
-        );
-        let pos = w.pos;
-        if let Ok(s) = core::str::from_utf8(&line_buf[..pos]) {
-            let _ =
-                Text::new(s, Point::new(i32::from(rule_x), content_start_y), style).draw(&mut ink);
-        }
-    }
-
-    // Summary line 2: Target Slot 62 (917.625 MHz)
-    {
-        let hits_62 = scan_data.hits[62];
-        let mut w = BufWriter {
-            buf: &mut line_buf,
-            pos: 0,
-        };
-        let _ = write!(w, "Slot 62 (917.625 MHz): {} hits", hits_62);
-        let pos = w.pos;
-        if let Ok(s) = core::str::from_utf8(&line_buf[..pos]) {
-            let _ = Text::new(
-                s,
-                Point::new(i32::from(rule_x), content_start_y + 28),
-                style,
-            )
-            .draw(&mut ink);
-        }
-    }
-
-    // Summary line 3: Target Slot 19 (906.875 MHz - default LongFast)
-    {
-        let hits_19 = scan_data.hits[19];
-        let mut w = BufWriter {
-            buf: &mut line_buf,
-            pos: 0,
-        };
-        let _ = write!(w, "Slot 19 (906.875 MHz): {} hits (LongFast)", hits_19);
-        let pos = w.pos;
-        if let Ok(s) = core::str::from_utf8(&line_buf[..pos]) {
-            let _ = Text::new(
-                s,
-                Point::new(i32::from(rule_x), content_start_y + 56),
-                style,
-            )
-            .draw(&mut ink);
-        }
-    }
-
-    // Summary line 4: Peak Activity
-    {
-        let mut w = BufWriter {
-            buf: &mut line_buf,
-            pos: 0,
-        };
-        if scan_data.peak_rssi > -115 {
-            let peak_freq = crate::lora::us915_channel_freq_hz(scan_data.peak_slot) / 1_000;
-            let _ = write!(
-                w,
-                "Peak: Slot {} ({}.{:03} MHz)  {} dBm",
-                scan_data.peak_slot,
-                peak_freq / 1000,
-                peak_freq % 1000,
-                scan_data.peak_rssi
-            );
-        } else {
-            let _ = write!(w, "Peak: Quiet ambient floor (< -115 dBm)");
-        }
-        let pos = w.pos;
-        if let Ok(s) = core::str::from_utf8(&line_buf[..pos]) {
-            let _ = Text::new(
-                s,
-                Point::new(i32::from(rule_x), content_start_y + 84),
-                style,
-            )
-            .draw(&mut ink);
-        }
-    }
-
-    // Summary line 5: Current probing slot
-    {
-        let mut w = BufWriter {
-            buf: &mut line_buf,
-            pos: 0,
-        };
-        let cur_freq = crate::lora::us915_channel_freq_hz(scan_data.current_slot) / 1_000;
-        let _ = write!(
-            w,
-            "Probing: Slot {} ({}.{:03} MHz)",
-            scan_data.current_slot,
-            cur_freq / 1000,
-            cur_freq % 1000
-        );
-        let pos = w.pos;
-        if let Ok(s) = core::str::from_utf8(&line_buf[..pos]) {
-            let _ = Text::new(
-                s,
-                Point::new(i32::from(rule_x), content_start_y + 112),
-                style,
-            )
-            .draw(&mut ink);
-        }
-    }
-
-    // Guide section in portrait
-    if rotation.is_portrait() {
-        let _ = Text::new(
-            "US915 Meshtastic Scanner Guide:",
-            Point::new(i32::from(rule_x), 380),
-            style,
-        )
-        .draw(&mut ink);
-
-        let steps = [
-            "1. US915 splits 902-928 MHz into 104 channels.",
-            "2. Spacing is 250 kHz with SF11 modulation.",
-            "3. Tap [ START SCAN ] to sweep all 104 slots.",
-            "4. Elevated RSSI or packet bursts log to CDC.",
-            "5. Slot 62 & 19 track primary mesh channels.",
-        ];
-        let mut step_y = 415;
-        for s in steps {
-            let _ = Text::new(s, Point::new(i32::from(rule_x), step_y), style).draw(&mut ink);
-            step_y += 30;
-        }
-    }
-
-    // Button label
-    let btn_label = if scan_data.scanning {
-        "[ STOP SCAN ]"
-    } else {
-        "[ START SCAN ]"
-    };
-    let btn_text_y = i32::from(btn_y) + 36;
-    let _ = Text::with_alignment(
-        btn_label,
-        Point::new(cx, btn_text_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    // Footer
-    let footer_y = ph.saturating_sub(25);
-    let _ = Text::with_alignment(
-        "Btn A: prev   Btn B: next",
-        Point::new(cx, i32::from(footer_y)),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-}
-
-/// Paints the Stamp LoRa-1262 transceiver card into both page planes. An
-/// explicit state also lets the UI show a listening preview before radio I/O.
-pub fn draw_lora(
+/// Draw the C153 MeshCore session on the 480×800 panel. The same bottom
+/// control is used for Start and Stop in each orientation.
+#[cfg(feature = "c153")]
+fn draw_meshcore(
     bw: &mut [u8],
     red: &mut [u8],
     rotation: PageRotation,
-    state: crate::lora::LoraCardState,
+    test: bool,
+    state: MeshState,
+    fault: Option<crate::lora::Fault>,
+    available: bool,
 ) {
-    use crate::lora::LoraCardState;
-
     clear(bw, red, display::GRAY_WHITE, rotation);
-    let (pw, ph) = rotation.page_size();
-    let cx = i32::from(pw) / 2;
-    let (tx_bx, tx_by, tx_bw, tx_bh) = lora_tx_btn_rect(rotation);
-    let (rx_bx, rx_by, rx_bw, rx_bh) = lora_rx_btn_rect(rotation);
-
-    let rule_x = 40;
-    let rule_w = pw.saturating_sub(80);
-    let header_bar_y = if rotation.is_portrait() { 52 } else { 42 };
-
-    // 1. Structural lines and frames
-    fill_rect(
-        bw,
-        red,
-        rule_x,
-        header_bar_y,
-        rule_w,
-        2,
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    let banner_y = header_bar_y + 16;
-    let banner_h = 36;
-    stroke_rect(
-        bw,
-        red,
-        rule_x,
-        banner_y,
-        rule_w,
-        banner_h,
-        display::GRAY_BLACK,
-        rotation,
-    );
-    stroke_rect(
-        bw,
-        red,
-        rule_x.saturating_add(2),
-        banner_y.saturating_add(2),
-        rule_w.saturating_sub(4),
-        banner_h.saturating_sub(4),
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    // Guide section rule in portrait
-    if rotation.is_portrait() {
-        let guide_div_y = 350;
-        fill_rect(
-            bw,
-            red,
-            rule_x,
-            guide_div_y,
-            rule_w,
-            1,
-            display::GRAY_LIGHT,
-            rotation,
-        );
+    let (width, _) = rotation.page_size();
+    let cx = i32::from(width) / 2;
+    let (x, y, w, h) = bottom_action_rect(rotation);
+    if available {
+        stroke_rect(bw, red, x, y, w, h, display::GRAY_BLACK, rotation);
     }
-
-    // Action button double-stroke frames
-    stroke_rect(
-        bw,
-        red,
-        tx_bx,
-        tx_by,
-        tx_bw,
-        tx_bh,
-        display::GRAY_BLACK,
-        rotation,
-    );
-    stroke_rect(
-        bw,
-        red,
-        tx_bx.saturating_add(2),
-        tx_by.saturating_add(2),
-        tx_bw.saturating_sub(4),
-        tx_bh.saturating_sub(4),
-        display::GRAY_BLACK,
-        rotation,
-    );
-
-    stroke_rect(
-        bw,
-        red,
-        rx_bx,
-        rx_by,
-        rx_bw,
-        rx_bh,
-        display::GRAY_BLACK,
-        rotation,
-    );
-    stroke_rect(
-        bw,
-        red,
-        rx_bx.saturating_add(2),
-        rx_by.saturating_add(2),
-        rx_bw.saturating_sub(4),
-        rx_bh.saturating_sub(4),
-        display::GRAY_BLACK,
-        rotation,
-    );
-
     let mut ink = GrayInk::new(bw, red, rotation);
     let style = MonoTextStyle::new(&FONT_10X20, BinaryColor::On);
-
-    let title_y = header_bar_y.saturating_sub(10);
-    let _ = Text::with_alignment(
-        "LORA-1262 TRANSCEIVER",
-        Point::new(cx, i32::from(title_y)),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    let banner_text_y = i32::from(banner_y) + 24;
-    let banner_str = if crate::lora::control_failed() {
-        "[ RADIO ERROR - CHECK SERIAL ]"
-    } else {
-        match state {
-            LoraCardState::Unpopulated => "[ HARDWARE UNPOPULATED ]",
-            LoraCardState::Idle { .. } => "[ STANDBY (RC) - READY ]",
-            LoraCardState::Transmitted { ok, .. } => {
-                if ok {
-                    "[ TEST PING TRANSMITTED ]"
-                } else {
-                    "[ TX TIMEOUT / ERROR ]"
-                }
-            }
-            LoraCardState::Received { .. } => "[ PACKET DETECTED ]",
-            LoraCardState::ListenQuiet { .. } => "[ NO PACKET HEARD ]",
-            LoraCardState::Listening { .. } => "[ LISTENING (SF11 / 60s) ]",
-        }
+    let mut text_at = |line: &str, baseline| {
+        let _ = Text::with_alignment(line, Point::new(cx, baseline), style, Alignment::Center)
+            .draw(&mut ink);
     };
-
-    let _ = Text::with_alignment(
-        banner_str,
-        Point::new(cx, banner_text_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    // Content box
-    let content_x = rule_x.saturating_add(10);
-    let mut line_y = i32::from(banner_y + banner_h) + 28;
-    let step_y = if rotation.is_portrait() { 34 } else { 26 };
-
+    text_at(
+        if test {
+            "MeshCore Test"
+        } else {
+            "MeshCore Listen"
+        },
+        48,
+    );
+    text_at("910.525 MHz  /  62.5 kHz  /  SF7  /  4/5", 102);
+    text_at(
+        if test {
+            "One advert with a 60-second ping window"
+        } else {
+            "Passive reception for up to 60 seconds"
+        },
+        138,
+    );
     match state {
-        LoraCardState::Unpopulated => {
-            let _ = Text::new(
-                "Model:    PaperMono-Lite (C153-Lite)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-            let _ = Text::new(
-                "LoRa:     Not populated on Lite SKU",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-            let _ = Text::new(
-                "Features: Available on PaperMono (C153)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-        }
-        LoraCardState::Idle { raw_status, .. } => {
-            let mut buf1 = [0u8; 64];
-            let mut w1 = BufWriter {
-                buf: &mut buf1,
-                pos: 0,
-            };
-            let _ = write!(w1, "Transceiver: SX1262 (Status: 0x{raw_status:02x})");
-            if let Ok(s) = core::str::from_utf8(&w1.buf[..w1.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Ping Freq:   915.000 MHz (+14 dBm safe)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Sniffer 1:   917.625 MHz (Slot 63)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Sniffer 2:   906.875 MHz (Slot 20)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Safety:      Zero continuous background TX",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-        }
-        LoraCardState::Transmitted {
-            freq_khz,
-            pwr_dbm,
-            time_ms,
-            ok,
-        } => {
-            let mut buf1 = [0u8; 64];
-            let mut w1 = BufWriter {
-                buf: &mut buf1,
-                pos: 0,
-            };
-            let _ = write!(
-                w1,
-                "Frequency:   {}.{:03} MHz",
-                freq_khz / 1000,
-                freq_khz % 1000
-            );
-            if let Ok(s) = core::str::from_utf8(&w1.buf[..w1.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf2 = [0u8; 64];
-            let mut w2 = BufWriter {
-                buf: &mut buf2,
-                pos: 0,
-            };
-            let _ = write!(w2, "TX Power:    +{pwr_dbm} dBm (bench safe)");
-            if let Ok(s) = core::str::from_utf8(&w2.buf[..w2.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf3 = [0u8; 64];
-            let mut w3 = BufWriter {
-                buf: &mut buf3,
-                pos: 0,
-            };
-            let _ = write!(w3, "Airtime:     {time_ms} ms");
-            if let Ok(s) = core::str::from_utf8(&w3.buf[..w3.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf4 = [0u8; 64];
-            let mut w4 = BufWriter {
-                buf: &mut buf4,
-                pos: 0,
-            };
-            let status_msg = if ok {
-                "TxDone confirmed"
+        MeshState::Idle => {}
+        MeshState::Running => text_at(
+            if test {
+                "Test in progress"
             } else {
-                "Timeout / No IRQ"
-            };
-            let _ = write!(w4, "Status:      {status_msg}");
-            if let Ok(s) = core::str::from_utf8(&w4.buf[..w4.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Safety:      Returned to standby & parked",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-        }
-        LoraCardState::Received {
-            freq_khz,
-            rssi,
-            snr,
-            len,
-            preview,
-        } => {
-            let mut buf1 = [0u8; 64];
-            let mut w1 = BufWriter {
-                buf: &mut buf1,
-                pos: 0,
-            };
+                "Listening"
+            },
+            192,
+        ),
+        MeshState::Finished(result) => {
+            let mut counts = [0; 64];
+            let mut line = BufWriter::new(&mut counts);
             let _ = write!(
-                w1,
-                "Frequency:   {}.{:03} MHz",
-                freq_khz / 1000,
-                freq_khz % 1000
+                line,
+                "Packets  {}   MeshCore  {}",
+                result.counts.packets, result.counts.mesh
             );
-            if let Ok(s) = core::str::from_utf8(&w1.buf[..w1.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
+            text_at(line.as_str(), 192);
+            if let Some((rssi, snr)) = result.counts.last {
+                let mut metrics = [0; 64];
+                let mut line = BufWriter::new(&mut metrics);
+                let _ = write!(
+                    line,
+                    "RSSI {:.1} dBm   SNR {:.2} dB",
+                    f32::from(rssi) / 2.0,
+                    f32::from(snr) / 4.0
+                );
+                text_at(line.as_str(), 222);
             }
-            line_y += step_y;
-
-            let mut buf2 = [0u8; 64];
-            let mut w2 = BufWriter {
-                buf: &mut buf2,
-                pos: 0,
-            };
-            let _ = write!(w2, "Packet RSSI: {rssi} dBm");
-            if let Ok(s) = core::str::from_utf8(&w2.buf[..w2.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
+            if test {
+                let mut replies = [0; 40];
+                let mut line = BufWriter::new(&mut replies);
+                let _ = write!(line, "Ping replies sent  {}", result.counts.replies);
+                text_at(line.as_str(), 252);
             }
-            line_y += step_y;
-
-            let mut buf3 = [0u8; 64];
-            let mut w3 = BufWriter {
-                buf: &mut buf3,
-                pos: 0,
-            };
-            let _ = write!(w3, "Signal SNR:  {snr} dB");
-            if let Ok(s) = core::str::from_utf8(&w3.buf[..w3.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf4 = [0u8; 64];
-            let mut w4 = BufWriter {
-                buf: &mut buf4,
-                pos: 0,
-            };
-            let _ = write!(w4, "Length:      {len} bytes");
-            if let Ok(s) = core::str::from_utf8(&w4.buf[..w4.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf5 = [0u8; 64];
-            let mut w5 = BufWriter {
-                buf: &mut buf5,
-                pos: 0,
-            };
-            let _ = write!(
-                w5,
-                "Preview:     {:02x} {:02x} {:02x} {:02x}",
-                preview[0], preview[1], preview[2], preview[3]
+            text_at(
+                if result.parked {
+                    "Radio parked"
+                } else {
+                    "Shutdown verification failed"
+                },
+                282,
             );
-            if let Ok(s) = core::str::from_utf8(&w5.buf[..w5.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-        }
-        LoraCardState::ListenQuiet {
-            freq_khz,
-            ambient_rssi,
-        } => {
-            let mut buf1 = [0u8; 64];
-            let mut w1 = BufWriter {
-                buf: &mut buf1,
-                pos: 0,
-            };
-            let _ = write!(
-                w1,
-                "Frequency:   {}.{:03} MHz",
-                freq_khz / 1000,
-                freq_khz % 1000
-            );
-            if let Ok(s) = core::str::from_utf8(&w1.buf[..w1.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let mut buf2 = [0u8; 64];
-            let mut w2 = BufWriter {
-                buf: &mut buf2,
-                pos: 0,
-            };
-            let _ = write!(w2, "Noise Floor: {ambient_rssi} dBm");
-            if let Ok(s) = core::str::from_utf8(&w2.buf[..w2.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Listen Time: Up to 60s",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Result:      No packets heard / quiet",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Safety:      Returned to standby & parked",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-        }
-        LoraCardState::Listening { freq_khz } => {
-            let mut buf1 = [0u8; 64];
-            let mut w1 = BufWriter {
-                buf: &mut buf1,
-                pos: 0,
-            };
-            let _ = write!(
-                w1,
-                "Frequency:   {}.{:03} MHz",
-                freq_khz / 1000,
-                freq_khz % 1000
-            );
-            if let Ok(s) = core::str::from_utf8(&w1.buf[..w1.pos]) {
-                let _ =
-                    Text::new(s, Point::new(i32::from(content_x), line_y), style).draw(&mut ink);
-            }
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Modulation:  LoRa SF11 / BW 250 kHz",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Sync Word:   0x2B44 (Meshtastic)",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Window:      Up to 60s continuous",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
-            line_y += step_y;
-
-            let _ = Text::new(
-                "Abort:       Tap screen or press A/B",
-                Point::new(i32::from(content_x), line_y),
-                style,
-            )
-            .draw(&mut ink);
         }
     }
-
-    // Guide section in portrait
-    if rotation.is_portrait() {
-        let guide_x = rule_x.saturating_add(10);
-        let mut gy = 375;
-        let _ = Text::new(
-            "USAGE & TESTING GUIDE",
-            Point::new(i32::from(guide_x), gy),
-            style,
-        )
-        .draw(&mut ink);
-        gy += 30;
-        let _ = Text::new(
-            "- [TX PING]: 915 MHz test burst",
-            Point::new(i32::from(guide_x), gy),
-            style,
-        )
-        .draw(&mut ink);
-        gy += 26;
-        let _ = Text::new(
-            "- [LISTEN RX]: 60s sniffer window",
-            Point::new(i32::from(guide_x), gy),
-            style,
-        )
-        .draw(&mut ink);
-        gy += 26;
-        let _ = Text::new(
-            "- Taps alternate 917.625 & 906.875 MHz",
-            Point::new(i32::from(guide_x), gy),
-            style,
-        )
-        .draw(&mut ink);
-        gy += 26;
-        let _ = Text::new(
-            "- Telemetry streams over USB CDC",
-            Point::new(i32::from(guide_x), gy),
-            style,
-        )
-        .draw(&mut ink);
+    if let Some(fault) = fault.filter(|_| state != MeshState::Running) {
+        let mut error = [0; 56];
+        let mut line = BufWriter::new(&mut error);
+        let _ = write!(line, "{} / {}", fault.operation, fault.reason);
+        text_at("Radio fault", 314);
+        text_at(line.as_str(), 340);
     }
-
-    // Render action buttons
-    let tx_label_y = i32::from(tx_by) + 34;
-    let tx_label_x = i32::from(tx_bx) + i32::from(tx_bw) / 2;
-    let _ = Text::with_alignment(
-        "[ TX PING ]",
-        Point::new(tx_label_x, tx_label_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    let rx_label_y = i32::from(rx_by) + 34;
-    let rx_label_x = i32::from(rx_bx) + i32::from(rx_bw) / 2;
-    let rx_btn_text = match state {
-        LoraCardState::Listening { .. } => "[ STOP RX ]",
-        _ => "[ LISTEN RX ]",
-    };
-    let _ = Text::with_alignment(
-        rx_btn_text,
-        Point::new(rx_label_x, rx_label_y),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
-
-    // Footer
-    let footer_y = ph.saturating_sub(25);
-    let _ = Text::with_alignment(
-        "Btn A: prev   Btn B: next",
-        Point::new(cx, i32::from(footer_y)),
-        style,
-        Alignment::Center,
-    )
-    .draw(&mut ink);
+    if available {
+        let label = match (test, state) {
+            (true, MeshState::Running) => "[ STOP TEST ]",
+            (false, MeshState::Running) => "[ STOP LISTEN ]",
+            (true, _) => "[ START TEST ]",
+            (false, _) => "[ START LISTEN ]",
+        };
+        text_at(label, i32::from(y + h / 2) + GLYPH_H / 3);
+    }
 }
 
 /// Renders Card 8: 4-level grayscale tone bands.
@@ -3557,6 +2838,19 @@ struct BufWriter<'a> {
     buf: &'a mut [u8],
     /// Current write offset into `buf`.
     pos: usize,
+}
+
+#[cfg(feature = "c153")]
+impl<'a> BufWriter<'a> {
+    /// Start composing one diagnostic line into caller-owned stack memory.
+    fn new(buf: &'a mut [u8]) -> Self {
+        Self { buf, pos: 0 }
+    }
+
+    /// Return the written run of complete UTF-8 text for the EPD text renderer.
+    fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.pos]).unwrap_or_default()
+    }
 }
 
 impl<'a> core::fmt::Write for BufWriter<'a> {

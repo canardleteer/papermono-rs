@@ -11,9 +11,8 @@
 //!   execution cooperatively to the e-paper UI and telemetry workers without RTOS thread overhead.
 //! - **HCI Controller Abstraction**: Bridges the ESP32-S3 hardware radio baseband (`esp-radio`'s
 //!   `BleConnector`) with the host stack via `bt_hci::controller::ExternalController`.
-//! - **Lock-Free Atomic State Sharing**: Communicates pairing states and 6-digit numeric passkeys
-//!   to the interactive UI task via memory-ordered atomic primitives (`AtomicU8`, `AtomicU32`),
-//!   preventing mutex contention across asynchronous task boundaries.
+//! - **Shared Card State**: Publishes pairing status, passkey and display
+//!   revision together. The UI sends a disconnect request for the revision it painted.
 //!
 //! # Architecture & Privacy Safety
 //! - **Privacy Preservation**: Uses an anonymous static random BLE address rather than
@@ -35,56 +34,9 @@
 
 #![allow(dead_code)]
 
-use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-
-/// Current pairing status of the Bluetooth Low Energy peripheral.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlePairStatus {
-    /// Currently broadcasting undirected connectable BLE advertisements (`PaperMono`) and awaiting connection.
-    Advertising,
-    /// Smartphone / central device has established an active link layer connection; awaiting pairing negotiation.
-    Connected,
-    /// Passkey pairing in progress; displays the 6-digit PIN code (0..=999,999) to be entered on the phone.
-    Pairing(u32),
-    /// Pairing and link encryption successfully established and verified.
-    Success,
-    /// Pairing attempt failed, timed out, or was canceled by user/peer.
-    Failed(BleFailReason),
-    /// Wireless radio is disabled in this firmware build configuration.
-    Disabled,
-}
-
-/// Reason code explaining why BLE pairing was rejected or aborted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BleFailReason {
-    /// User canceled the passkey prompt or entered an incorrect PIN on the central device.
-    PasskeyEntryFailed,
-    /// Cryptographic confirm value or Diffie-Hellman key check mismatch during key exchange.
-    ConfirmValueFailed,
-    /// Peer disconnected before completing the handshake or pairing timed out.
-    Timeout,
-    /// Authentication requirements (e.g. MITM protection or IO capabilities) could not be negotiated.
-    AuthenticationRequirements,
-    /// Pairing attempt disallowed due to rate limiting or repeated failures.
-    RepeatedAttempts,
-    /// Unspecified link layer or host stack rejection.
-    Other,
-}
-
-impl BleFailReason {
-    /// Human-readable explanation string for display on the e-paper card and telemetry.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PasskeyEntryFailed => "Passkey entry failed / canceled",
-            Self::ConfirmValueFailed => "Confirm value mismatch",
-            Self::Timeout => "Pairing timed out / disconnected",
-            Self::AuthenticationRequirements => "Auth requirements not met",
-            Self::RepeatedAttempts => "Too many attempts (rate limit)",
-            Self::Other => "Pairing rejected by device",
-        }
-    }
-}
+pub use crate::ble_pairing::BlePairStatus;
+#[cfg(feature = "radio")]
+use crate::ble_pairing::{BleCardState, BleFailReason};
 
 /// Static SSID for PaperMono WPA2-Personal Hotspot.
 pub const AP_SSID: &str = "PaperMono-AP";
@@ -195,124 +147,79 @@ impl WifiApStatus {
     }
 }
 
-/// Encoded integer representation of the active [`BlePairStatus`].
-///
-/// Encoded states:
-/// - `0`: [`BlePairStatus::Advertising`]
-/// - `1`: [`BlePairStatus::Connected`]
-/// - `2`: [`BlePairStatus::Pairing`] (with PIN payload stored in [`BLE_PAIR_PIN`])
-/// - `3`: [`BlePairStatus::Success`]
-/// - `4`: [`BlePairStatus::Failed`] (with failure code stored in [`BLE_PAIR_PIN`])
-/// - `5`: [`BlePairStatus::Disabled`]
-static BLE_PAIR_STATUS: AtomicU8 = AtomicU8::new(0);
+/// Share the live link state and its revision under one short critical section.
+/// CDC output and BLE controller operations run outside the lock.
+#[cfg(feature = "radio")]
+static BLE_CARD: CriticalSectionMutex<Cell<BleCardState>> =
+    CriticalSectionMutex::new(Cell::new(BleCardState::new()));
 
-/// Numeric payload accompanying the active pairing state.
-///
-/// When in [`BlePairStatus::Pairing`], stores the 6-digit numeric passkey (0..=999,999).
-/// When in [`BlePairStatus::Failed`], stores the integer discriminant mapping to [`BleFailReason`].
-static BLE_PAIR_PIN: AtomicU32 = AtomicU32::new(0);
+/// One pending touch action, stamped with the status revision on the screen.
+#[cfg(feature = "radio")]
+static BLE_DISCONNECT: Signal<CriticalSectionRawMutex, u32> = Signal::new();
 
-/// Monotonically increasing revision counter incremented on every state transition.
-///
-/// The interactive UI task samples this counter to detect when the Bluetooth pairing
-/// state has transitioned (e.g., from advertising to connected, or from connected to
-/// displaying a passkey), prompting an immediate partial e-paper screen refresh.
-static BLE_STATE_REV: AtomicU32 = AtomicU32::new(0);
-
-/// Retrieves the current pairing state of the BLE peripheral.
-///
-/// Atomically decodes [`BLE_PAIR_STATUS`] and [`BLE_PAIR_PIN`]. When the `radio`
-/// feature is disabled, unconditionally returns [`BlePairStatus::Disabled`].
-pub fn pair_status() -> BlePairStatus {
+/// Copy the projected Bluetooth status and its touch revision together.
+pub(crate) fn pair_view() -> (BlePairStatus, u32) {
     #[cfg(feature = "radio")]
     {
-        match BLE_PAIR_STATUS.load(Ordering::Relaxed) {
-            1 => BlePairStatus::Connected,
-            2 => BlePairStatus::Pairing(BLE_PAIR_PIN.load(Ordering::Relaxed)),
-            3 => BlePairStatus::Success,
-            4 => BlePairStatus::Failed(match BLE_PAIR_PIN.load(Ordering::Relaxed) {
-                0 => BleFailReason::PasskeyEntryFailed,
-                1 => BleFailReason::ConfirmValueFailed,
-                2 => BleFailReason::Timeout,
-                3 => BleFailReason::AuthenticationRequirements,
-                4 => BleFailReason::RepeatedAttempts,
-                _ => BleFailReason::Other,
-            }),
-            5 => BlePairStatus::Disabled,
-            _ => BlePairStatus::Advertising,
+        let now_ms = embassy_time::Instant::now().as_millis();
+        BLE_CARD.lock(|card| card.get().visible(now_ms))
+    }
+    #[cfg(not(feature = "radio"))]
+    {
+        (BlePairStatus::Disabled, 0)
+    }
+}
+
+/// Hand a valid touch to the BLE worker. The worker checks the revision again
+/// before closing the link, so a queued touch cannot disconnect a later peer.
+pub(crate) fn request_ble_disconnect(painted_revision: u32) -> bool {
+    #[cfg(feature = "radio")]
+    {
+        if BLE_CARD.lock(|card| card.get().accepts_disconnect(painted_revision)) {
+            BLE_DISCONNECT.signal(painted_revision);
+            return true;
         }
     }
     #[cfg(not(feature = "radio"))]
     {
-        BlePairStatus::Disabled
+        let _ = painted_revision;
     }
+    false
 }
 
-/// Retrieves the monotonically increasing revision counter for pairing state transitions.
-///
-/// Used by the UI navigation task to detect external asynchronous state transitions
-/// without requiring an async channel or lock contention.
-pub fn state_rev() -> u32 {
-    BLE_STATE_REV.load(Ordering::Relaxed)
-}
-
-/// Stores a new [`BlePairStatus`] into the shared atomic registers, emits CDC telemetry, and increments [`BLE_STATE_REV`].
-///
-/// Updates [`BLE_PAIR_STATUS`] and [`BLE_PAIR_PIN`] using [`Ordering::Relaxed`], followed by
-/// a [`Ordering::Release`] fetch-add on [`BLE_STATE_REV`] to establish a happens-before relationship
-/// for consumer tasks observing revision counter changes. Emits wire telemetry via [`cdc`].
+/// Publish the new card state and emit the matching CDC event once per change.
 #[cfg(feature = "radio")]
 fn set_pair_status(status: BlePairStatus) {
-    if pair_status() == status {
+    let changed = BLE_CARD.lock(|card| {
+        let mut current = card.get();
+        let changed = current.update(status);
+        card.set(current);
+        changed
+    });
+    if !changed {
         return;
     }
+
     match status {
-        BlePairStatus::Advertising => {
-            BLE_PAIR_STATUS.store(0, Ordering::Relaxed);
-            cdc::pair_state("advertising");
-        }
-        BlePairStatus::Connected => {
-            BLE_PAIR_STATUS.store(1, Ordering::Relaxed);
-            cdc::pair_state("connected");
-        }
-        BlePairStatus::Pairing(pin) => {
-            BLE_PAIR_PIN.store(pin, Ordering::Relaxed);
-            BLE_PAIR_STATUS.store(2, Ordering::Relaxed);
-            cdc::pair_pin(pin);
-        }
-        BlePairStatus::Success => {
-            BLE_PAIR_STATUS.store(3, Ordering::Relaxed);
-            cdc::pair_ok();
-        }
-        BlePairStatus::Failed(reason) => {
-            let code = match reason {
-                BleFailReason::PasskeyEntryFailed => 0,
-                BleFailReason::ConfirmValueFailed => 1,
-                BleFailReason::Timeout => 2,
-                BleFailReason::AuthenticationRequirements => 3,
-                BleFailReason::RepeatedAttempts => 4,
-                BleFailReason::Other => 5,
-            };
-            BLE_PAIR_PIN.store(code, Ordering::Relaxed);
-            BLE_PAIR_STATUS.store(4, Ordering::Relaxed);
-            cdc::pair_fail(reason.as_str());
-        }
-        BlePairStatus::Disabled => {
-            BLE_PAIR_STATUS.store(5, Ordering::Relaxed);
-        }
+        BlePairStatus::Starting => cdc::pair_state("starting"),
+        BlePairStatus::Advertising => cdc::pair_state("advertising"),
+        BlePairStatus::Connected => cdc::pair_state("connected"),
+        BlePairStatus::Pairing(pin) => cdc::pair_pin(pin),
+        BlePairStatus::Success => cdc::pair_ok(),
+        BlePairStatus::Disconnecting => cdc::pair_state("disconnecting"),
+        BlePairStatus::Failed(reason) => cdc::pair_fail(reason.as_str()),
+        BlePairStatus::Disabled => {}
     }
-    // Bump revision counter with Release ordering so UI task sees the updated status and PIN.
-    BLE_STATE_REV.fetch_add(1, Ordering::Release);
 }
 
 #[cfg(feature = "radio")]
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 #[cfg(feature = "radio")]
 use core::fmt::Write;
 #[cfg(feature = "radio")]
 use core::net::{Ipv4Addr, SocketAddrV4};
 #[cfg(feature = "radio")]
-use core::sync::atomic::{AtomicBool, AtomicU16};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 
 #[cfg(feature = "radio")]
 use edge_dhcp::io::{self, DEFAULT_SERVER_PORT};
@@ -325,8 +232,6 @@ use edge_nal_embassy::{Udp, UdpBuffers};
 #[cfg(feature = "radio")]
 use embassy_executor::Spawner;
 #[cfg(feature = "radio")]
-use embassy_futures::join::join;
-#[cfg(feature = "radio")]
 use embassy_futures::select::{select, Either};
 #[cfg(feature = "radio")]
 use embassy_net::tcp::TcpSocket;
@@ -338,6 +243,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 #[cfg(feature = "radio")]
 use embassy_sync::channel::Channel;
+#[cfg(feature = "radio")]
+use embassy_sync::signal::Signal;
 #[cfg(feature = "radio")]
 use embassy_time::{Duration, Instant, Timer};
 #[cfg(feature = "radio")]
@@ -666,30 +573,49 @@ fn map_host_error(err: trouble_host::Error) -> BleFailReason {
         trouble_host::Error::Security(PairingFailedReason::RepeatedAttempts) => {
             BleFailReason::RepeatedAttempts
         }
+        trouble_host::Error::Security(PairingFailedReason::KeyRejected) => {
+            BleFailReason::KeyRejected
+        }
+        trouble_host::Error::InvalidState => BleFailReason::SecurityState,
         _ => BleFailReason::Other,
     }
 }
 
-/// Drives the asynchronous event pump for an active GATT connection until termination.
-///
-/// Processes incoming [`GattConnectionEvent`] items yielded by the connection:
-/// - [`GattConnectionEvent::PassKeyDisplay`]: Updates peripheral status to [`BlePairStatus::Pairing`]
-///   with the generated 6-digit numeric passkey, triggering an e-paper display refresh.
-/// - [`GattConnectionEvent::PairingComplete`]: Updates status to [`BlePairStatus::Success`].
-/// - [`GattConnectionEvent::PairingFailed`]: Maps the error code and returns [`Err(BleFailReason)`].
-/// - [`GattConnectionEvent::BondLost`]: Returns [`Err(BleFailReason::Other)`].
-/// - [`GattConnectionEvent::Disconnected`]: Handles peer link termination, converting to
-///   [`BleFailReason::Timeout`] if the peer disconnected mid-pairing.
-/// - [`GattConnectionEvent::Gatt`]: Responds to incoming ATT/GATT attribute requests from the phone.
-///
-/// # Errors
-/// Returns [`Err(BleFailReason)`] if the pairing handshake fails or disconnects prematurely.
+/// Service SMP and GATT events while the ESP32-S3 controller has a BLE link.
+/// The UI may request that this link close. The worker awaits the controller's
+/// disconnection event before returning so the single slot is free for the
+/// next central. A peer that leaves during PIN entry reports a pairing failure.
 #[cfg(feature = "radio")]
 async fn drive_connection<P: PacketPool>(
     gatt: &GattConnection<'_, '_, P>,
 ) -> Result<(), BleFailReason> {
     loop {
-        match gatt.next().await {
+        // Each future waits on a queue. Selecting the touch request first
+        // lets the user close the link even while the peer is sending ATT.
+        let event = match select(BLE_DISCONNECT.wait(), gatt.next()).await {
+            Either::First(revision) => {
+                let now_ms = embassy_time::Instant::now().as_millis();
+                let accepted = BLE_CARD.lock(|card| {
+                    let mut state = card.get();
+                    let accepted = state.begin_disconnect(revision, now_ms);
+                    card.set(state);
+                    accepted
+                });
+                if accepted {
+                    cdc::pair_state("disconnecting");
+                    let connection = gatt.raw();
+                    connection.disconnect();
+                    while !matches!(
+                        connection.next().await,
+                        ConnectionEvent::Disconnected { .. }
+                    ) {}
+                    break;
+                }
+                continue;
+            }
+            Either::Second(event) => event,
+        };
+        match event {
             GattConnectionEvent::PassKeyDisplay(key) => {
                 // Modulo 1,000,000 bounds the numeric passkey to a 6-digit integer (000000..999999).
                 set_pair_status(BlePairStatus::Pairing(key.value() % 1_000_000));
@@ -697,19 +623,19 @@ async fn drive_connection<P: PacketPool>(
             GattConnectionEvent::PairingComplete { .. } => {
                 set_pair_status(BlePairStatus::Success);
             }
+            GattConnectionEvent::Encrypted { bond: Some(_), .. } => {
+                cdc::pair_state("bond_encrypted");
+                set_pair_status(BlePairStatus::Success);
+            }
             GattConnectionEvent::PairingFailed(err) => {
                 return Err(map_host_error(err));
             }
             GattConnectionEvent::BondLost => {
-                return Err(BleFailReason::Other);
+                // TrouBLE has accepted a new pairing request from a peer that
+                // dropped its saved key. Keep this link open for the exchange.
+                set_pair_status(BlePairStatus::Connected);
             }
-            GattConnectionEvent::Disconnected { .. } => {
-                // If disconnected while awaiting passkey input, classify as timeout.
-                if matches!(pair_status(), BlePairStatus::Pairing(_)) {
-                    return Err(BleFailReason::Timeout);
-                }
-                return Ok(());
-            }
+            GattConnectionEvent::Disconnected { .. } => break,
             GattConnectionEvent::Gatt { event } => {
                 // Accept incoming read/write requests from the central device's GATT client.
                 if let Ok(reply) = event.accept() {
@@ -724,6 +650,7 @@ async fn drive_connection<P: PacketPool>(
             _ => {}
         }
     }
+    BLE_CARD.lock(|card| card.get().disconnected())
 }
 
 /// Executes a single advertising cycle, accepting an incoming central connection and driving pairing.
@@ -733,11 +660,12 @@ async fn drive_connection<P: PacketPool>(
 ///    - Flags: `LE_GENERAL_DISCOVERABLE | BR_EDR_NOT_SUPPORTED`
 ///    - Complete Local Name: `"PaperMono"`
 /// 2. Starts connectable, scannable undirected advertising via [`Peripheral::advertise`].
-/// 3. Awaits incoming central connection via [`Advertiser::accept`].
+/// 3. Publishes readiness and awaits a central via [`Advertiser::accept`].
 /// 4. Transitions status to [`BlePairStatus::Connected`].
 /// 5. Marks connection as bondable ([`Connection::set_bondable`]) to exchange long-term keys.
-/// 6. Sends an SMP Security Request ([`Connection::request_security`]) to initiate pairing.
-/// 7. Attaches the local [`Server`] GATT attribute table ([`Connection::with_attribute_server`]).
+/// 6. Attaches the local [`Server`] GATT attribute table ([`Connection::with_attribute_server`]).
+/// 7. Sends an SMP Security Request ([`Connection::request_security`]) for a peer
+///    without a stored bond. A bonded central can start encryption with its saved key.
 /// 8. Executes [`drive_connection`] until session completion or failure.
 ///
 /// # Errors
@@ -775,6 +703,7 @@ where
         .await
         .map_err(|_| BleFailReason::Other)?;
 
+    set_pair_status(BlePairStatus::Advertising);
     // Await central link layer connection.
     let conn = advertiser
         .accept()
@@ -784,19 +713,25 @@ where
     set_pair_status(BlePairStatus::Connected);
 
     // Request bonding so that smartphone saves pairing keys across reconnections.
-    let _ = conn.set_bondable(true);
-
-    // Proactively request security handshake from the central.
-    let _ = conn.request_security();
+    conn.set_bondable(true).map_err(map_host_error)?;
 
     // Bind local GATT attribute server so phone can perform service discovery.
     let gatt = conn
         .with_attribute_server(server)
         .map_err(|_| BleFailReason::Other)?;
 
-    // Pump connection events until termination.
+    // Keep the GATT server ready for either security path. On a bonded link,
+    // a Security Request makes TrouBLE open a pairing state machine even if
+    // the central is already resuming encryption with its saved key.
+    if !gatt.raw().is_bonded_peer() {
+        gatt.raw().request_security().map_err(map_host_error)?;
+    }
     drive_connection(&gatt).await
 }
+
+/// How long to show the failure reason before reopening advertising.
+#[cfg(feature = "radio")]
+const BLE_FAILURE_DISPLAY: Duration = Duration::from_secs(5);
 
 /// Asynchronous Embassy task driving Bluetooth Low Energy peripheral advertising and passkey pairing.
 ///
@@ -812,7 +747,8 @@ where
 ///
 /// # Embassy Scheduling
 /// Runs the background host runner ([`Runner::run`]) concurrently with the continuous
-/// advertising and pairing state loop via [`embassy_futures::join::join`].
+/// advertising and pairing loop. A runner failure closes the session and is
+/// displayed on the card.
 #[cfg(feature = "radio")]
 #[embassy_executor::task]
 pub async fn ble_run(bt: BT<'static>) {
@@ -826,6 +762,7 @@ pub async fn ble_run(bt: BT<'static>) {
         crate::bench::ble_initialized(connector.is_ok());
     }
     let Ok(connector) = connector else {
+        set_pair_status(BlePairStatus::Failed(BleFailReason::Other));
         return;
     };
     let ble_controller: ExternalController<_, 10> = ExternalController::new(connector);
@@ -846,28 +783,19 @@ pub async fn ble_run(bt: BT<'static>) {
     // Keep the derived service in the binary; Settings pairing reads it.
     let _ = &server.pair;
 
-    set_pair_status(BlePairStatus::Advertising);
-
     let pair_loop = async {
         loop {
-            let current = pair_status();
-            // Preserve terminal success or failure displays until next connection attempt.
-            if !matches!(current, BlePairStatus::Success | BlePairStatus::Failed(_)) {
-                set_pair_status(BlePairStatus::Advertising);
-            }
-
             if let Err(why) = advertise_once(&mut peripheral, &server).await {
                 set_pair_status(BlePairStatus::Failed(why));
-                // Hold failure status for 5 seconds so the user can read the failure reason.
-                Timer::after(Duration::from_millis(5000)).await;
-                // Return to advertising so a subsequent pairing attempt can begin cleanly.
-                set_pair_status(BlePairStatus::Advertising);
+                Timer::after(BLE_FAILURE_DISPLAY).await;
+                set_pair_status(BlePairStatus::Starting);
             }
         }
     };
 
-    // Join the background host packet runner and the peripheral advertising loop.
-    let _ = join(runner.run(), pair_loop).await;
+    // Either future returning means the radio will stop serving this card.
+    let _ = select(runner.run(), pair_loop).await;
+    set_pair_status(BlePairStatus::Failed(BleFailReason::Other));
 }
 
 /// Stack-allocated buffer writer implementing [`core::fmt::Write`] for zero-allocation formatting.

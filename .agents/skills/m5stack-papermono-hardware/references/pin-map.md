@@ -166,7 +166,8 @@ C153 `PYG2` antenna control is held high for the complete SX1262 session,
 including RX, TX, standby and channel changes. Board `RadioHooks` owns
 reset, rail and antenna sequencing. Startup enables the rail, waits 200 ms,
 asserts reset for 100 ms with antenna high, then releases reset and waits
-200 ms before BUSY readiness. See
+200 ms before BUSY readiness. The probe issues RC standby before reading
+status. The MeshCore cards share one board preset for RX, TX and airtime. See
 [observed C153 LoRa behavior](measure.md#lora). `sx1262-phy` delegates
 modulation, the Semtech LDRO table and the masked bandwidth workaround to
 the pinned upstream drivers. `RadioContext` borrows system I2C for each

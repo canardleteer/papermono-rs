@@ -1,8 +1,9 @@
 //! Device I/O via the `espflash` library (the crate `cargo-espflash` wraps).
 //!
 //! Host tests inject [`MockDevice`] and never open a port.
-//! Connect prefers [`ResetBeforeOperation::NoReset`]: the operator puts
-//! the unit in download with the power button.
+//! Probes and writes use [`ResetBeforeOperation::NoReset`] once the unit
+//! has entered download mode. `flash-app --usb-reset` can request that
+//! mode through the native USB-Serial/JTAG controller.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -29,6 +30,12 @@ const MAX_IN_FLIGHT: u32 = 64;
 
 /// Operations that would touch a PaperMono. Mocked in unit tests.
 pub trait DeviceIo {
+    /// Request download mode through the native USB-Serial/JTAG controller.
+    fn enter_usb_download(&self, _port: &str) -> Result<(), Error> {
+        Err(Error::Device(
+            "native USB download reset unavailable".into(),
+        ))
+    }
     /// Text matching `cargo espflash board-info` (MAC redacted).
     fn board_info(&self, port: &str) -> Result<String, Error>;
     /// One flash window. [`RealDevice`] keeps one flasher session for the call.
@@ -48,7 +55,7 @@ fn map_espflash(error: espflash::Error) -> Error {
     Error::Device(error.to_string())
 }
 
-fn connect(port: &str, after_baud: Option<u32>) -> Result<Flasher, Error> {
+fn open_connection(port: &str) -> Result<Connection, Error> {
     require_papermono_usb(port)?;
     let serial = serialport::new(port, CONNECT_BAUD)
         .flow_control(FlowControl::None)
@@ -58,8 +65,7 @@ fn connect(port: &str, after_baud: Option<u32>) -> Result<Flasher, Error> {
         Ok(key) => (key.vid, key.pid),
         Err(_) => (ESPRESSIF_VID, ESPRESSIF_JTAG_PID),
     };
-    // Real Espressif ids so espflash picks USB-JTAG, not a dummy UART
-    // strategy. NoReset: operator download (power-button hold) is primary.
+    // Pass the actual Espressif IDs so espflash knows which USB transport it has.
     let usb = UsbPortInfo {
         vid,
         pid,
@@ -67,13 +73,17 @@ fn connect(port: &str, after_baud: Option<u32>) -> Result<Flasher, Error> {
         manufacturer: None,
         product: None,
     };
-    let connection = Connection::new(
+    Ok(Connection::new(
         serial,
         usb,
         ResetAfterOperation::NoReset,
         ResetBeforeOperation::NoReset,
         CONNECT_BAUD,
-    );
+    ))
+}
+
+fn connect(port: &str, after_baud: Option<u32>) -> Result<Flasher, Error> {
+    let connection = open_connection(port)?;
     let mut flasher =
         Flasher::connect(connection, true, true, true, None, after_baud).map_err(map_espflash)?;
     if flasher.chip() != Chip::Esp32s3 {
@@ -232,6 +242,23 @@ impl ProgressCallbacks for WriteBinProgress {
 }
 
 impl DeviceIo for RealDevice {
+    fn enter_usb_download(&self, port: &str) -> Result<(), Error> {
+        let key = usb_device_key_for_port(port)?;
+        if (key.vid, key.pid) != (ESPRESSIF_VID, ESPRESSIF_JTAG_PID) {
+            return Err(Error::Device(
+                "--usb-reset requires native Espressif USB-Serial/JTAG (303a:1001)".into(),
+            ));
+        }
+        let mut connection = open_connection(port)?;
+        if usb_device_key_for_port(port)? != key {
+            return Err(Error::Device(
+                "USB device changed before entering download mode".into(),
+            ));
+        }
+        log::info!("requesting download mode via native USB-Serial/JTAG");
+        connection.reset_to_flash(false).map_err(map_espflash)
+    }
+
     fn board_info(&self, port: &str) -> Result<String, Error> {
         log::info!("connecting flasher for board-info (NoReset)");
         let mut flasher = connect(port, Some(ESPFLASH_BAUD))?;

@@ -74,9 +74,38 @@ fn check_ferris_asset() {
     }
 }
 
+/// Emit UTC seconds for the initial MeshCore advert clock. Package builds can
+/// override the source commit time using the standard reproducible-build input.
+fn emit_source_epoch() {
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let epoch = std::env::var("SOURCE_DATE_EPOCH").unwrap_or_else(|_| {
+        Command::new("git")
+            .args(["show", "-s", "--format=%ct", "HEAD"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .unwrap_or_else(|| {
+                std::time::UNIX_EPOCH
+                    .elapsed()
+                    .expect("build clock must be after the Unix epoch")
+                    .as_secs()
+                    .to_string()
+            })
+    });
+    let epoch: u32 = epoch
+        .trim()
+        .parse()
+        .expect("MeshCore source epoch must fit u32");
+    println!("cargo:rustc-env=PAPERMONO_SOURCE_EPOCH={epoch}");
+}
+
 /// Emits git provenance and validates the cached Ferris asset without device I/O.
 fn main() {
     println!("cargo:rerun-if-env-changed=PAPERMONO_BENCH");
     emit_git_env("EMBASSY_DEBUG_GIT", "EMBASSY_DEBUG_GIT_DIRTY");
+    if std::env::var_os("CARGO_FEATURE_C153").is_some() {
+        emit_source_epoch();
+    }
     check_ferris_asset();
 }
