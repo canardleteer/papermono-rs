@@ -63,7 +63,7 @@ First-time toolchain and snapshot:
 
 On `C153`, each LoRa operation starts with about half a second of power
 settling and reset before the radio becomes ready. The antenna control
-stays enabled throughout the operation and is disabled at shutdown.
+stays enabled throughout the operation and is verified low at shutdown.
 
 ## Card walk and lamp
 
@@ -97,8 +97,11 @@ cargo xtask flash-app \
 ```
 
 If your backup was a named capture (`--name SLUG`) instead of
-`--as-original`, pass `--capture SLUG`. Short-press red to leave
-the bootloader, then:
+`--as-original`, pass `--capture SLUG`. You can add `--usb-reset`
+to enter download mode from a running app over USB. Add `--boot`
+to request a restart after the factory write verifies. If the board
+stays in download mode, short-press red to start the written image.
+Open the monitor when USB returns.
 
 ```shell
 cargo xtask monitor
@@ -123,48 +126,46 @@ embassy-debug`.
 
 ### Step 4: Change cards
 
-Short-press BUTTON B. The glass walks forward: splash → lora_scan
-(tap `[ START SCAN ]` to sweep 104 US915 channels for energy and packets) →
-lora (tap `[ TX PING ]` for one 915 MHz burst or `[ LISTEN RX ]` for
-up to 60 s sniffer window) → nfc (tap `[ POLL TAG ]` for ISO14443-A UID
-reading and smart card authentication testing) → wifi hotspot (tap
-`[ START HOTSPOT ]` for SSID `PaperMono-AP`, password `mono2026`, URL
-`http://192.168.4.1/`) → wifi survey (tap `[ START SURVEY ]` for 2.4 GHz
-channel occupancy) → bluetooth (BLE peripheral pairing with 6-digit PIN
-passkey and status) → legend (pinout, touch rails, sleep instructions, live
-battery gauge) → shapes (procedural 3-degree Koch snowflake with
-benchmark) → tones → targets, then wrap. Survey and hotspot cannot run
-together: starting one stops the other. BUTTON A walks the other way.
-The hotspot uses a 16.5 dBm driver ceiling on C153 and C153-Lite. Physical
-RF output has not been measured with this firmware.
-CDC prints `scene=`, `snowflake us=`, `wifi_survey`, `wifi_ap`,
-`wifi_http`, `nfc_tag`, `nfc_app`, `lora_tx`, `lora_rx`, `lora_scan`,
-`lora_control`, `lora_session`, and `lora_metrics`.
+Short-press BUTTON B to move forward through the cards. From the splash,
+PaperMono (`C153`) shows MeshCore Listen, MeshCore Test, and NFC, then both
+models show Wi-Fi Hotspot, Wi-Fi Survey, Bluetooth, Legend, Shapes, Tones,
+and Targets. BUTTON A moves the other way. On Wi-Fi Hotspot, join
+`PaperMono-AP` with `mono2026` and open `http://192.168.4.1/` after tapping
+**Start Hotspot**. Tap **Start Survey** on Wi-Fi Survey to see channel
+occupancy and nearby access points. Starting a survey stops the hotspot.
+The hotspot uses a 16.5 dBm driver ceiling. On NFC, tap **Poll Tag** and
+hold an ISO14443-A card against the enclosure to read its identity.
 
-On PaperMono (`C153`), each ping, listen window or scan sweep starts and
-ends a radio session. Antenna control stays high throughout that
-operation. Serial `lora_control` records show output mode, push-pull
-drive, latch and sampled level, followed by a `lora_session` summary.
-A successful ping has startup, pre-TX and shutdown confirmations
-(`n=1`, three checks). RX and scan sessions have two lifecycle checks.
-If confirmation or cleanup fails, both radio cards display
-`RADIO ERROR - CHECK SERIAL`; the serial warning identifies the failed
-phase and available evidence. TX is blocked until a new session
-confirms shutdown and then restores readiness. A digital confirmation
-does not measure
-the antenna or RF path.
+On Bluetooth, **Ready to pair** means PaperMono is advertising. Connect
+from a phone or PC and enter the passkey shown on the panel. Tap
+**Disconnect** to close the active connection. A quick disconnect returns
+to **Ready to pair** in one paint. If teardown takes at least 500 ms, the
+card can show **Disconnecting** while advertising restarts. When a saved
+bond reconnects in the same boot, read the encrypted token and check for
+`pair state=bond_encrypted` on USB.
+`pair_paint` reports each completed Bluetooth frame and its OTP mode.
 
-On the LoRa card, `[ LISTEN RX ]` starts a receive window and changes to
-`[ STOP RX ]`. Tap it to end listening early; Button A or B also stops the
-window. GPIO4's active-low touch edge is latched during the radio operation,
-so a brief tap is not lost between polls. The channel scanner's `[ STOP SCAN ]`
-uses the same edge latch.
+To check the MeshCore cards on PaperMono (`C153`):
 
-The ping has a 300 ms hardware TX limit. If the chip times out or a read
-fails, the card shows a radio error and serial records a warning. Listening
-and scanning report only successful signal/FIFO reads. `lora_metrics` reports
-half-dBm RSSI and quarter-dB SNR as scaled integers, alongside the existing
-whole-unit `lora_rx` line. Corrupt packets do not count as received packets.
+1. **Listen for packets.** Open **MeshCore Listen** and tap **Start Listen**.
+   The radio listens on 910.525 MHz, 62.5 kHz, SF7, CR 4/5, for up to
+   60 seconds. USB reports packet counts and RSSI/SNR as packets arrive.
+   The card shows the totals and the latest signal readings when it ends.
+   The listen window sends zero packets.
+2. **Send an announcement.** Open **MeshCore Test** and tap **Start Test**.
+   A MeshCore peer on the same profile may see a direct, signed
+   `PaperMono` advert. The card accepts directed, single-target TRACE
+   pings for 60 seconds. A matching ping can produce one reply.
+3. **Stop a window.** Tap **Stop Listen** or **Stop Test** briefly,
+   or use BUTTON A or B to navigate away. Look for `meshcore ... event=end`
+   with `parked=1` and `lora_session ... cleanup=ok`. If the card shows
+   **Radio fault**, check `lora_boot` and `lora_fault` for the operation
+   and reason. The antenna-control readings verify the switch state.
+4. **Run the same check from USB.** Stop the monitor first so the command
+   can claim the port. Run `cargo xtask meshcore-check` for passive receive.
+   Add `--active` to follow listening with one advert and up to three
+   Direct Pings to recent peers with verified adverts and distinct
+   prefixes. USB reports replies or timeouts. Press Ctrl-C to request Stop.
 
 ### Step 5: Slide the lamp
 
@@ -225,7 +226,7 @@ cargo xtask monitor --port /dev/ttyACM0 --for 240
 
 Look for `hello image=embassy-debug sku=C153` and `bench phase=` lines.
 The image times normal panel paints, runs five 250 ms RTC sleeps in each
-retention state, then listens and scans with LoRa. The heartbeat replays
+retention state, then runs a passive MeshCore listen. The heartbeat replays
 the results across USB reconnects during the same boot.
 
 After its passive Wi-Fi survey, the image serves the WPA2 hotspot for up

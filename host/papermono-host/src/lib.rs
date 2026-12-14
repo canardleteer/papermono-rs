@@ -19,6 +19,7 @@ pub mod identity;
 pub mod layout;
 pub mod learn_uart;
 pub mod manifest;
+pub mod meshcore;
 pub mod monitor;
 pub mod partitions;
 pub mod restore;
@@ -122,14 +123,14 @@ pub fn flash_app(
             yes,
             capture,
             force,
-            boot: false,
+            ..FlashAppOptions::default()
         },
     )
     .map(|_| ())
 }
 
 /// Write a custom app with snapshot validation and an optional guarded restart.
-/// The USB session lock covers validation, the verified write, and the restart.
+/// The USB session lock covers the optional download reset through the restart.
 pub fn flash_app_with_options(
     layout: &Layout,
     port: Option<String>,
@@ -146,4 +147,11 @@ pub fn monitor(port: Option<String>, options: &MonitorOptions) -> Result<(), Err
     let port = detect::resolve_papermono_port(port)?;
     let _uart = uart_lock::try_acquire(&port, "monitor")?;
     monitor::monitor(&port, options)
+}
+
+/// Drive the on-device MeshCore sessions over CDC under the existing USB lock.
+pub fn meshcore_check(port: Option<String>, active: bool) -> Result<(), Error> {
+    let port = detect::resolve_papermono_port(port)?;
+    let _uart = uart_lock::try_acquire(&port, "meshcore-check")?;
+    meshcore::check(&port, active)
 }

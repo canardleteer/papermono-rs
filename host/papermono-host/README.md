@@ -17,7 +17,8 @@ is no `learn-uart` CLI.
 This crate does not flash unless a caller invokes restore or
 `flash-app` with `--yes` and a matching per-unit snapshot. Never
 `espflash flash`. Never a full-chip erase. `flash-app` writes the
-snapshot `factory` partition only. `flash-app --boot` requests a
+snapshot `factory` partition only. `flash-app --usb-reset` enters download
+mode through the native Espressif USB controller. `flash-app --boot` requests a
 guarded ESP32-S3 watchdog restart after the factory write verifies.
 
 `monitor` needs usbfs write access to `303a:1001`. Copy
@@ -35,3 +36,7 @@ unknown readback remains `unknown`, and failed checks carry `warning=1`.
 The CDC parser also recognizes `lora_metrics` records with scaled integer
 half-dBm RSSI and quarter-dB SNR. Existing `lora_rx` and `lora_scan` reports
 retain their whole-unit formats.
+
+`cargo xtask meshcore-check` uses the same exclusive USB lock as `monitor`.
+It drives passive receive by default. `--active` follows the listen with
+one advert and up to three Direct Pings to verified peers on C153.

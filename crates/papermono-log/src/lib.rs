@@ -573,10 +573,10 @@ pub enum Scene {
     WifiAp,
     /// ST25R3916 near field communication tag detection and polling.
     Nfc,
-    /// Stamp LoRa-1262 (SX1262) transceiver test and verification card.
-    Lora,
-    /// Stamp LoRa-1262 (SX1262) US915 channel activity and packet scanner.
-    LoraScan,
+    /// MeshCore signed advert and directed TRACE response card.
+    MeshCoreTest,
+    /// Passive MeshCore packet counts and signal metrics.
+    MeshCoreListen,
     /// Four OTP gray boxes.
     Tones,
     /// Dots + midline slides + mono-full white clear.
@@ -588,13 +588,13 @@ impl Scene {
     ///
     /// The carousel starts at `Splash` (index 0). When walking forward
     /// (`next()` / BUTTON B / down), newer interactive feature cards appear
-    /// first in reverse chronological order (`LoraScan`, `Lora`, `Nfc`, `WifiAp`,
+    /// first in reverse chronological order (`MeshCoreListen`, `MeshCoreTest`, `Nfc`, `WifiAp`,
     /// `WifiSurvey`, `Bluetooth`, `Legend`, `Shapes`), followed by baseline
     /// display calibration cards (`Tones`, `Targets`), wrapping back to `Splash`.
     pub const ALL: [Self; 11] = [
         Self::Splash,
-        Self::LoraScan,
-        Self::Lora,
+        Self::MeshCoreListen,
+        Self::MeshCoreTest,
         Self::Nfc,
         Self::WifiAp,
         Self::WifiSurvey,
@@ -610,8 +610,8 @@ impl Scene {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Splash => "splash",
-            Self::LoraScan => "lora_scan",
-            Self::Lora => "lora",
+            Self::MeshCoreListen => "meshcore_listen",
+            Self::MeshCoreTest => "meshcore_test",
             Self::Nfc => "nfc",
             Self::WifiAp => "wifi_ap",
             Self::WifiSurvey => "wifi_survey",
@@ -627,9 +627,9 @@ impl Scene {
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
-            Self::Splash => Self::LoraScan,
-            Self::LoraScan => Self::Lora,
-            Self::Lora => Self::Nfc,
+            Self::Splash => Self::MeshCoreListen,
+            Self::MeshCoreListen => Self::MeshCoreTest,
+            Self::MeshCoreTest => Self::Nfc,
             Self::Nfc => Self::WifiAp,
             Self::WifiAp => Self::WifiSurvey,
             Self::WifiSurvey => Self::Bluetooth,
@@ -646,9 +646,9 @@ impl Scene {
     pub const fn prev(self) -> Self {
         match self {
             Self::Splash => Self::Targets,
-            Self::LoraScan => Self::Splash,
-            Self::Lora => Self::LoraScan,
-            Self::Nfc => Self::Lora,
+            Self::MeshCoreListen => Self::Splash,
+            Self::MeshCoreTest => Self::MeshCoreListen,
+            Self::Nfc => Self::MeshCoreTest,
             Self::WifiAp => Self::Nfc,
             Self::WifiSurvey => Self::WifiAp,
             Self::Bluetooth => Self::WifiSurvey,
@@ -664,13 +664,13 @@ impl Scene {
     #[inline]
     #[must_use]
     pub const fn is_c153_only(self) -> bool {
-        matches!(self, Self::LoraScan | Self::Lora | Self::Nfc)
+        matches!(self, Self::MeshCoreListen | Self::MeshCoreTest | Self::Nfc)
     }
 
     /// Next card for a given board model profile, wrapping.
     ///
     /// When `has_radios` is `true` (standard PaperMono `C153`), advances through the
-    /// full 11-card carousel including `LoraScan`, `Lora`, and `Nfc`.
+    /// full 11-card carousel including `MeshCoreListen`, `MeshCoreTest`, and `Nfc`.
     /// When `false` (PaperMono-Lite `C153-Lite`), bypasses those cards and advances
     /// directly from `Splash` to `WifiAp`.
     #[must_use]
@@ -679,7 +679,9 @@ impl Scene {
             self.next()
         } else {
             match self {
-                Self::Splash | Self::LoraScan | Self::Lora | Self::Nfc => Self::WifiAp,
+                Self::Splash | Self::MeshCoreListen | Self::MeshCoreTest | Self::Nfc => {
+                    Self::WifiAp
+                }
                 Self::WifiAp => Self::WifiSurvey,
                 Self::WifiSurvey => Self::Bluetooth,
                 Self::Bluetooth => Self::Legend,
@@ -694,7 +696,7 @@ impl Scene {
     /// Previous card for a given board model profile, wrapping.
     ///
     /// When `has_radios` is `true` (standard PaperMono `C153`), steps backward through
-    /// the full 11-card carousel including `LoraScan`, `Lora`, and `Nfc`.
+    /// the full 11-card carousel including `MeshCoreListen`, `MeshCoreTest`, and `Nfc`.
     /// When `false` (PaperMono-Lite `C153-Lite`), bypasses those cards and steps
     /// directly from `WifiAp` to `Splash`.
     #[must_use]
@@ -704,7 +706,9 @@ impl Scene {
         } else {
             match self {
                 Self::Splash => Self::Targets,
-                Self::LoraScan | Self::Lora | Self::Nfc | Self::WifiAp => Self::Splash,
+                Self::MeshCoreListen | Self::MeshCoreTest | Self::Nfc | Self::WifiAp => {
+                    Self::Splash
+                }
                 Self::WifiSurvey => Self::WifiAp,
                 Self::Bluetooth => Self::WifiSurvey,
                 Self::Legend => Self::Bluetooth,
@@ -1760,9 +1764,9 @@ mod tests {
 
     #[test]
     fn scene_wraps_and_formats() {
-        assert_eq!(Scene::Splash.next(), Scene::LoraScan);
-        assert_eq!(Scene::LoraScan.next(), Scene::Lora);
-        assert_eq!(Scene::Lora.next(), Scene::Nfc);
+        assert_eq!(Scene::Splash.next(), Scene::MeshCoreListen);
+        assert_eq!(Scene::MeshCoreListen.next(), Scene::MeshCoreTest);
+        assert_eq!(Scene::MeshCoreTest.next(), Scene::Nfc);
         assert_eq!(Scene::Nfc.next(), Scene::WifiAp);
         assert_eq!(Scene::WifiAp.next(), Scene::WifiSurvey);
         assert_eq!(Scene::WifiSurvey.next(), Scene::Bluetooth);
@@ -1774,14 +1778,14 @@ mod tests {
         assert_eq!(Scene::Splash.prev(), Scene::Targets);
         assert_eq!(Scene::Targets.prev(), Scene::Tones);
 
-        // Lite model (has_radios = false) skips LoraScan, Lora, and Nfc:
+        // Lite model (has_radios = false) skips MeshCoreListen, Lora, and Nfc:
         assert_eq!(Scene::Splash.next_for_model(false), Scene::WifiAp);
         assert_eq!(Scene::WifiAp.next_for_model(false), Scene::WifiSurvey);
         assert_eq!(Scene::Targets.next_for_model(false), Scene::Splash);
         assert_eq!(Scene::Splash.prev_for_model(false), Scene::Targets);
         assert_eq!(Scene::WifiAp.prev_for_model(false), Scene::Splash);
-        assert!(Scene::LoraScan.is_c153_only());
-        assert!(Scene::Lora.is_c153_only());
+        assert!(Scene::MeshCoreListen.is_c153_only());
+        assert!(Scene::MeshCoreTest.is_c153_only());
         assert!(Scene::Nfc.is_c153_only());
         assert!(!Scene::Splash.is_c153_only());
         assert!(!Scene::WifiAp.is_c153_only());
@@ -1791,9 +1795,9 @@ mod tests {
         assert_eq!(Scene::Bluetooth.prev(), Scene::WifiSurvey);
         assert_eq!(Scene::WifiSurvey.prev(), Scene::WifiAp);
         assert_eq!(Scene::WifiAp.prev(), Scene::Nfc);
-        assert_eq!(Scene::Nfc.prev(), Scene::Lora);
-        assert_eq!(Scene::Lora.prev(), Scene::LoraScan);
-        assert_eq!(Scene::LoraScan.prev(), Scene::Splash);
+        assert_eq!(Scene::Nfc.prev(), Scene::MeshCoreTest);
+        assert_eq!(Scene::MeshCoreTest.prev(), Scene::MeshCoreListen);
+        assert_eq!(Scene::MeshCoreListen.prev(), Scene::Splash);
         assert!(Scene::Tones.uses_gray());
         assert!(!Scene::Splash.uses_gray());
         assert!(!Scene::Legend.uses_gray());
@@ -1801,8 +1805,8 @@ mod tests {
         assert!(!Scene::WifiSurvey.uses_gray());
         assert!(!Scene::WifiAp.uses_gray());
         assert!(!Scene::Nfc.uses_gray());
-        assert!(!Scene::Lora.uses_gray());
-        assert!(!Scene::LoraScan.uses_gray());
+        assert!(!Scene::MeshCoreTest.uses_gray());
+        assert!(!Scene::MeshCoreListen.uses_gray());
         assert!(!Scene::Shapes.uses_gray());
         assert!(!Scene::Targets.uses_gray());
         assert_eq!(Scene::ALL.len(), 11);
@@ -1812,16 +1816,16 @@ mod tests {
             "simple-debug: scene=splash"
         );
         assert_eq!(
-            format_scene(Scene::LoraScan, &mut buf).unwrap(),
-            "simple-debug: scene=lora_scan"
+            format_scene(Scene::MeshCoreListen, &mut buf).unwrap(),
+            "simple-debug: scene=meshcore_listen"
         );
         assert_eq!(
             format_scene(Scene::Nfc, &mut buf).unwrap(),
             "simple-debug: scene=nfc"
         );
         assert_eq!(
-            format_scene(Scene::Lora, &mut buf).unwrap(),
-            "simple-debug: scene=lora"
+            format_scene(Scene::MeshCoreTest, &mut buf).unwrap(),
+            "simple-debug: scene=meshcore_test"
         );
         assert_eq!(
             format_scene(Scene::Bluetooth, &mut buf).unwrap(),

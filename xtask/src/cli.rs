@@ -6,9 +6,9 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use papermono_host::{
     backup_import, backup_live, build_fw, confirm_live, detect_connected, flash_app_with_options,
-    load_manifest, monitor, refuse_if_legacy_backups_at_repo_root, restore, vet_idle_log, AppBoot,
-    BackupRequest, BuildFwArgs, Error, FirmwareImage, FlashAppOptions, Layout, MonitorOptions,
-    SnapshotKind, VetIdleLogArgs,
+    load_manifest, meshcore_check, monitor, refuse_if_legacy_backups_at_repo_root, restore,
+    vet_idle_log, AppBoot, BackupRequest, BuildFwArgs, Error, FirmwareImage, FlashAppOptions,
+    Layout, MonitorOptions, SnapshotKind, VetIdleLogArgs,
 };
 
 /// PaperMono host CLI: USB inventory, snapshots, and host-only CI.
@@ -25,8 +25,9 @@ Live commands need `--port` or `ESPFLASH_PORT`, or exactly one Espressif \
 USB-Serial/JTAG (`303a:1001`). They take an exclusive USB session lock. \
 Do not open a port unless a human asked.
 
-QinHeng CH343 (`1a86:55d3`) is refused. Download is a power-button hold \
-(~2 s until the red LED blinks), not DTR. Snapshots live under gitignored \
+QinHeng CH343 (`1a86:55d3`) is refused. Hold the red power button for \
+about 2 s to enter download mode manually, or use `flash-app --usb-reset` \
+on the native USB connection. Snapshots live under gitignored \
 `developer-data/backups/`. Never erase-flash. Never `espflash flash`.
 
 Host-only (no USB): `detect-connected` without `--probe`, `backup --import`, \
@@ -80,6 +81,8 @@ pub enum Command {
     EncodeAssets,
     /// Read USB-Serial/JTAG at 115200 (`--reset` does not recapture)
     Monitor(MonitorArgs),
+    /// Listen for MeshCore packets on C153, with optional directed diagnostics
+    MeshcoreCheck(MeshcoreCheckArgs),
 }
 
 /// Options for the host-only repository gate.
@@ -160,6 +163,17 @@ pub struct MonitorArgs {
     pub reset: bool,
 }
 
+/// Run the same bounded MeshCore sessions that the C153 screen controls offer.
+#[derive(Debug, Args)]
+pub struct MeshcoreCheckArgs {
+    /// Serial device. Also `ESPFLASH_PORT`.
+    #[arg(long, env = "ESPFLASH_PORT", hide_env_values = true)]
+    pub port: Option<String>,
+    /// After listening, send one signed advert and ping up to three verified peers.
+    #[arg(long)]
+    pub active: bool,
+}
+
 /// Snapshot `factory`-only custom image write (needs `--yes`).
 #[derive(Debug, Args)]
 pub struct FlashAppArgs {
@@ -179,6 +193,9 @@ pub struct FlashAppArgs {
     /// Requires `--yes`; applies to originals only, not `--capture`.
     #[arg(long, requires = "yes", conflicts_with = "capture")]
     pub force: bool,
+    /// Enter download mode using the native Espressif USB-Serial/JTAG controller.
+    #[arg(long, requires = "yes")]
+    pub usb_reset: bool,
     /// Attempt a guarded ESP32-S3 watchdog restart after the factory write verifies.
     #[arg(long, requires = "yes")]
     pub boot: bool,
@@ -354,6 +371,7 @@ impl Cli {
                                 yes: args.yes,
                                 capture: args.capture.as_deref(),
                                 force: args.force,
+                                usb_reset: args.usb_reset,
                                 boot: args.boot,
                             },
                         )?;
@@ -375,6 +393,7 @@ impl Cli {
                             reset: args.reset,
                         },
                     ),
+                    Command::MeshcoreCheck(args) => meshcore_check(args.port, args.active),
                 }
             }
         }
@@ -593,6 +612,7 @@ mod tests {
             super::Command::FlashApp(args) => {
                 assert!(args.yes);
                 assert!(!args.boot);
+                assert!(!args.usb_reset);
                 assert_eq!(args.capture.as_deref(), Some("stock-lite"));
             }
             other => panic!("expected FlashApp, got {other:?}"),
@@ -612,6 +632,20 @@ mod tests {
         };
         assert!(args.boot);
         assert_eq!(args.capture.as_deref(), Some("bench"));
+    }
+
+    #[test]
+    fn flash_app_usb_reset_requires_yes() {
+        use clap::Parser;
+
+        let args = ["xtask", "flash-app", "--image", "app.bin", "--usb-reset"];
+        assert!(Cli::try_parse_from(args).is_err());
+        let cli = Cli::try_parse_from(args.into_iter().chain(["--yes"]))
+            .expect("flash-app accepts the native USB reset");
+        let super::Command::FlashApp(args) = cli.command else {
+            panic!("expected flash-app");
+        };
+        assert!(args.usb_reset);
     }
 
     #[test]

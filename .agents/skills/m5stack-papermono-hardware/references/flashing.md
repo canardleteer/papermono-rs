@@ -15,7 +15,7 @@ ids close.
 | Flash size | 16 MB | Lite and `C153` **measured** 16 MB (`0x1000000`). JEDEC bytes: [nyc-flash-id](../resources/not-yet-confirmed.md#nyc-flash-id) |
 | PSRAM | 8 MB octal; PIO `qio_opi` | Not in `board-info` Features. [nyc-flash-id](../resources/not-yet-confirmed.md#nyc-flash-id) |
 | USB | Native pads. Vendor Arduino: CDC on boot | Lite and `C153` run **and** download: `303a:1001`. Native Espressif JTAG/serial |
-| Download | Power-button hold ~2 s, red LED blink | Lite and `C153` **measured**: ~2 s to first blink; small red (`LED_EN_PP`), not RGB. Then `--probe` (`NoReset`) / backup works |
+| Download | Power-button hold ~2 s, red LED blink. ESP32-S3 native USB-Serial/JTAG also supports download entry | Button entry is measured on `C153` and `C153-Lite`. Native USB entry is measured on `C153` |
 | Partition table | UserDemo `partitions.csv`; PIO `default_16MB.csv` | Lite and `C153` **measured** match UserDemo CSV (nvs `0x9000`/`0x6000`, phy `0xf000`/`0x1000`, factory `0x10000`/`0xF00000`) |
 | Runtime DIO/QIO, CPU MHz | Capability 240 MHz. UserDemo `sdkconfig.defaults`: `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240`, octal SPIRAM, 16 MB flash | [nyc-cpu-flash-runtime](../resources/not-yet-confirmed.md#nyc-cpu-flash-runtime) |
 | PHY / NVS | ESP32-S3 typically stores RF cal in NVS; M5 publishes restore images | [nyc-nvs-phy](../resources/not-yet-confirmed.md#nyc-nvs-phy) |
@@ -64,6 +64,11 @@ run and download enumeration used the JTAG/serial product
 string. UiFlow2 MicroPython defines USB VID `0x303A` and PID
 `0x816B` for its PaperMono runtime firmware (Board ID 29,
 240 MHz CPU, 8 MB Octal SPIRAM, 16 MB QIO Flash).
+
+Espressif documents download entry through the native USB controller
+in [USB Serial/JTAG Controller Console](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/usb-serial-jtag-console.html#uploading-the-application).
+See the [C153 observation](measure.md#usb-and-silicon) for the verified
+app write and boot. Use the red button when the USB controller is unavailable.
 
 **Run mode on both SKUs:** one USB device, three interfaces: CDC
 comm `02/02`, CDC data `0a/00` (one ACM), vendor JTAG `ff/ff/01`. No

@@ -10,6 +10,7 @@ and snapshot data out of shared documentation.
 | Item | SKU | Observation |
 | --- | --- | --- |
 | Run and download USB | C153, C153-Lite | Full-speed Espressif USB-Serial/JTAG `303a:1001`, `bcdDevice` 1.01. The power-button hold reaches download mode when the small red LED blinks. See [USB interfaces](flashing.md#usb-measured). |
+| Native USB download entry | C153 | The native USB-Serial/JTAG sequence reached ROM download from a running Embassy image. The app write verified and a watchdog restart returned Embassy CDC output. See [download entry](flashing.md#usb-measured). |
 | SoC | C153, C153-Lite | ESP32-S3 revision v0.2, 40 MHz crystal, Wi-Fi and BLE. |
 | Flash | C153, C153-Lite | 16 MB from the flasher. JEDEC manufacturer bytes and PSRAM remain open. |
 | Secure boot and flash encryption | C153, C153-Lite | Disabled on the observed units. `SPI_BOOT_CRYPT_CNT` read zero. |
@@ -118,6 +119,15 @@ the flash-placement image.
 Button gestures, glass appearance and ghosting, RF output, and
 battery current remain open for an attended check.
 
+## Bluetooth reconnect
+
+On a USB-connected `C153` running the interactive Embassy image with BLE
+modem sleep enabled, a Linux desktop completed fresh passkey pairing after
+the app flash. It then read the encrypted token on three saved-bond
+reconnects. CDC reported `pair state=bond_encrypted` each time. One link
+stayed open through 65 seconds idle and served another encrypted read.
+Advertising resumed after each desktop disconnect.
+
 ## LoRa
 
 On `C153`, the SX1262 responds in RC standby. A normal async receive session
@@ -130,3 +140,25 @@ controlled 18-byte packet at 917.625 MHz. See the
 A peer decoded a diagnostic ping from `C153`. Physical output power,
 startup timing, sustained sessions, and failure recovery remain open.
 [LoRa bench checks](../resources/not-yet-confirmed.md#nyc-lora-session-recovery).
+
+### MeshCore diagnostics
+
+On a USB-connected C153 running Embassy Debug after a verified factory
+application write, `lora_boot` reported RC standby on the first attempt
+and confirmed parking. The cached result was visible to a late USB
+monitor. In the preceding bench firmware, the first status probe had
+reported `reason=chip` after antenna readback, and a later receive session
+had started successfully.
+
+On 910.525 MHz, 62.5 kHz, SF7, CR 4/5, a 60-second passive window ended
+with zero TX attempts. The active window reported one completed zero-hop
+advert transmission and one pre-TX antenna check. Both windows counted
+zero received packets and reported `parked=1`. With no verified peer
+heard, the host sent zero Direct Pings. A separate passive window ended
+on USB Stop with `reason=host parked=1`. Shutdown confirmed antenna
+output mode and push-pull drive with low latch and sampled level.
+
+On the same `C153` profile, the operator confirmed that a directed TRACE
+from a live MeshCore peer triggered a reply during MeshCore Test.
+Peer-side advert reception and outgoing Direct Pings from the USB
+check remain open.

@@ -102,6 +102,8 @@ cargo xtask monitor --for 20 --output idle-simple.log
 Stock factory demo firmware
 ([M5PaperMono-UserDemo](https://github.com/m5stack/M5PaperMono-UserDemo))
 is silent. Custom images print `simple-debug:` lines.
+`flash-app --usb-reset` requests download mode through the native USB
+controller before checking the live unit's identity.
 `flash-app --boot` attempts an ESP32-S3 watchdog restart after the
 factory write verifies. Short-press the red button once if the board
 stays in download mode. Confirm the app on CDC before issuing another

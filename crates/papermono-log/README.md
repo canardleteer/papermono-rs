@@ -76,3 +76,7 @@ measurements.
 using scaled integers. `lora_rx` and `lora_scan` keep their whole-unit formats.
 The host parser recognizes the typed metrics record; formatting is tested at
 maximum field widths against its fixed buffer capacity.
+
+The C153 Embassy image also reports MeshCore session events, the cached
+LoRa boot outcome, and operation-specific radio faults. The lamp check
+contains digital PWM0 and EPD supply-enable readbacks.

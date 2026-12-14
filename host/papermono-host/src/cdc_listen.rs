@@ -4,14 +4,14 @@
 //! ESP32-S3 USB-Serial/JTAG that may reset the chip. This path claims
 //! the USB interfaces and leaves the modem lines deasserted.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nusb::descriptors::TransferType;
-use nusb::transfer::{Bulk, ControlOut, ControlType, Direction, In, Recipient};
+use nusb::transfer::{Bulk, ControlOut, ControlType, Direction, In, Out, Recipient};
 use nusb::MaybeFuture;
 
 use crate::detect::{usb_device_key_for_port, PortKind, ESPRESSIF_JTAG_PID, ESPRESSIF_VID};
@@ -57,6 +57,7 @@ pub struct CdcListen {
     device: nusb::Device,
     comm_num: u8,
     data_num: u8,
+    bulk_out: Option<u8>,
 }
 
 impl CdcListen {
@@ -117,7 +118,28 @@ impl CdcListen {
             device,
             comm_num: layout.comm,
             data_num: layout.data,
+            bulk_out: layout.bulk_out,
         })
+    }
+
+    /// Send a bounded diagnostic line on the claimed CDC data interface.
+    /// Leave the modem lines deasserted for the whole read/write session.
+    pub(crate) fn send_line(&self, line: &str) -> Result<(), Error> {
+        let data = self
+            .data
+            .as_ref()
+            .ok_or_else(|| Error::Device("CDC data interface closed".into()))?;
+        let address = self
+            .bulk_out
+            .ok_or_else(|| Error::Device("USB CDC has no bulk-out endpoint".into()))?;
+        let mut writer = data
+            .endpoint::<Bulk, Out>(address)
+            .map_err(|error| Error::Device(format!("USB bulk-out: {error}")))?
+            .writer(64);
+        writer.set_write_timeout(USB_TIMEOUT);
+        writer.write_all(line.as_bytes())?;
+        writer.flush()?;
+        Ok(())
     }
 
     /// Pulse USB-Serial/JTAG DTR/RTS (`espflash` `UsbJtagSerialReset`).
@@ -195,9 +217,10 @@ struct CdcLayout {
     comm: u8,
     data: u8,
     bulk_in: u8,
+    bulk_out: Option<u8>,
 }
 
-/// CDC ACM comm + data bulk-in only.
+/// CDC ACM communication interface and the bulk endpoints of its data interface.
 ///
 /// ESP32-S3 USB-Serial/JTAG also has a vendor JTAG interface with
 /// its own bulk-in (`0x83`) after CDC data (`0x81`). Taking the last
@@ -209,6 +232,7 @@ fn find_cdc_layout(
     let mut comm = None;
     let mut data = None;
     let mut bulk_in = None;
+    let mut bulk_out = None;
     for alt in config.interface_alt_settings() {
         if alt.alternate_setting() != 0 {
             continue;
@@ -222,8 +246,11 @@ fn find_cdc_layout(
         }
         data = Some(alt.interface_number());
         for ep in alt.endpoints() {
-            if ep.transfer_type() == TransferType::Bulk && ep.direction() == Direction::In {
-                bulk_in = Some(ep.address());
+            if ep.transfer_type() == TransferType::Bulk {
+                match ep.direction() {
+                    Direction::In => bulk_in = Some(ep.address()),
+                    Direction::Out => bulk_out = Some(ep.address()),
+                }
             }
         }
     }
@@ -232,6 +259,7 @@ fn find_cdc_layout(
             comm,
             data,
             bulk_in,
+            bulk_out,
         }),
         _ => Err(Error::Device(
             "USB descriptors have no CDC ACM + bulk-in pair".into(),

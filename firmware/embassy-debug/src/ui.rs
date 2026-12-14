@@ -4,7 +4,7 @@
 //! This module coordinates the high-level interactive user experience:
 //!
 //! - **Eleven-Card Finite State Machine**: Cycles sequentially through the UI scenes:
-//!   `Splash` ↔ `LoraScan` ↔ `Lora` ↔ `Nfc` ↔ `WifiAp` ↔ `WifiSurvey` ↔ `Bluetooth` ↔ `Legend` ↔ `Shapes` ↔ `Tones` ↔ `Targets`.
+//!   `Splash` ↔ `MeshCoreListen` ↔ `MeshCoreTest` ↔ `Nfc` ↔ `WifiAp` ↔ `WifiSurvey` ↔ `Bluetooth` ↔ `Legend` ↔ `Shapes` ↔ `Tones` ↔ `Targets`.
 //! - **Physical Button Controls**:
 //!   - `BUTTON A` (`GPIO2`): Short press (release edge) switches to previous card.
 //!     Long press (>2 s) triggers low-power sleep; long press (~1 s) triggers an
@@ -39,6 +39,7 @@
 //!   [`static_cell::ConstStaticCell`], eliminating heap usage while retaining 480×800
 //!   framebuffers in BSS memory.
 
+use core::cell::Cell;
 use embassy_futures::select::{select, Either};
 use embassy_time::{Duration, Instant, Timer};
 #[cfg(feature = "sleep")]
@@ -50,12 +51,13 @@ use esp_hal::rtc_cntl::sleep::RtcSleepConfig;
 use m5stack_papermono_lite::display::{self, PageRotation};
 #[cfg(feature = "orient")]
 use m5stack_papermono_lite::imu;
-use papermono_log::{Edge, Scene, BUTTON_HOLD_PCM_MS};
+use papermono_log::{Edge, Scene, TouchSample, BUTTON_HOLD_PCM_MS};
 use static_cell::ConstStaticCell;
 
 use crate::cdc;
 use crate::draw;
 use crate::ioe::SysI2c;
+use crate::painted::PaintedView;
 use crate::panel::{Panel, PanelError};
 use crate::share;
 use crate::targets::{self, WalkEnd};
@@ -81,7 +83,8 @@ pub(crate) fn take_planes() -> &'static mut Planes {
     PLANES.take()
 }
 
-/// Navigation intent decoded from button presses or auto-refresh timer.
+/// Navigation intent decoded from button presses, card actions or telemetry.
+#[derive(Clone, Copy)]
 enum Nav {
     /// Navigate to previous card.
     Prev,
@@ -89,6 +92,9 @@ enum Nav {
     Next,
     /// Auto-refresh the current card with live telemetry.
     Refresh,
+    /// Run one of the same MeshCore sessions from the glass or native USB.
+    #[cfg(feature = "c153")]
+    MeshCore(crate::meshcore::Request),
     /// Enter low-power sleep mode.
     #[cfg(feature = "sleep")]
     Sleep,
@@ -142,6 +148,11 @@ pub async fn run(
     let mut rotation = PageRotation::Portrait0;
     let mut lamp = LampSlide::new();
     let mut vol = VolumeSlide::new();
+    let mut ble_touch_down = false;
+    let mut button_touch_down = false;
+    let mut completed = PaintedView::new();
+    #[cfg(feature = "c153")]
+    let mut mesh_results = [None; 2];
 
     #[cfg(feature = "orient")]
     {
@@ -175,64 +186,85 @@ pub async fn run(
     {
         // Show live pairing status and the generated passkey during the
         // bounded co-existence check. All paints use the same OTP budget.
-        let mut painted_rev = None;
+        let mut painted_pair = None;
+        let mut disconnect_rev = None;
         while crate::bench::active() {
-            let rev = crate::radio::state_rev();
-            if painted_rev != Some(rev) {
-                let _ = paint(
-                    &mut i2c,
-                    &mut panel,
-                    &busy,
-                    Scene::Bluetooth,
-                    planes,
+            let pair = crate::radio::pair_view();
+            if painted_pair != Some(pair) {
+                let view = View {
+                    scene: Scene::Bluetooth,
                     rotation,
-                )
-                .await;
-                painted_rev = Some(rev);
+                    card: draw::Card::Bluetooth(pair.0),
+                };
+                disconnect_rev = paint(&mut i2c, &mut panel, &busy, planes, &mut completed, view)
+                    .await
+                    .ok()
+                    .map(|_| pair.1);
+                painted_pair = Some(pair);
             }
+            // GPIO4 keeps unattended polls off the shared system I2C bus.
+            let sample = touch_bus::read_points(&mut i2c, tp.is_high(), false);
+            handle_ble_touch(&sample, disconnect_rev, rotation, &mut ble_touch_down);
             Timer::after(Duration::from_millis(NAV_POLL_MS.into())).await;
         }
     }
 
     loop {
-        let mut pending_nav: Option<Nav> = None;
-        let drawn_revs = paint_with_buttons(
+        let pending = Cell::new(None);
+        let ble = (scene == Scene::Bluetooth).then(crate::radio::pair_view);
+        let wifi =
+            matches!(scene, Scene::WifiSurvey | Scene::WifiAp).then(crate::radio::wifi_state_rev);
+        #[cfg(feature = "c153")]
+        let mesh = mesh_results[mesh_index(scene)]
+            .map_or(draw::MeshState::Idle, draw::MeshState::Finished);
+        let view = View::capture(
+            &mut i2c,
+            scene,
+            rotation,
+            ble,
+            #[cfg(feature = "c153")]
+            mesh,
+        );
+        let painted = paint_with_buttons(
             &mut i2c,
             &mut panel,
             &busy,
-            scene,
             planes,
-            rotation,
+            &mut completed,
+            view,
             &btn_a,
             &btn_b,
-            &mut pending_nav,
+            &pending,
         )
         .await;
-        // An unfinished frame leaves the buttons available but disables hit
-        // testing against stale glass. Targets also require a white baseline.
-        let drawn_revs = drawn_revs.ok();
-        if scene == Scene::Targets && drawn_revs.is_some() && pending_nav.is_none() {
+
+        // The target walker owns the panel until it completes its final white
+        // clear. Failed or aborted walks leave no reusable view.
+        if scene == Scene::Targets && matches!(painted, Ok(true)) && pending.get().is_none() {
             match targets::walk(&mut i2c, &mut panel, &btn_a, &btn_b, &tp, &busy).await {
-                WalkEnd::Done | WalkEnd::PaintFailed => {}
-                WalkEnd::AbortPrev => pending_nav = Some(Nav::Prev),
-                WalkEnd::AbortNext => pending_nav = Some(Nav::Next),
+                WalkEnd::Done => {}
+                WalkEnd::PaintFailed => completed.invalidate(),
+                WalkEnd::AbortPrev => {
+                    completed.invalidate();
+                    pending.set(Some(Nav::Prev));
+                }
+                WalkEnd::AbortNext => {
+                    completed.invalidate();
+                    pending.set(Some(Nav::Next));
+                }
             }
         }
 
         let ctx = NavContext {
             scene,
-            ble_watch_rev: drawn_revs
-                .as_ref()
-                .filter(|_| scene == Scene::Bluetooth)
-                .map(|revs| revs.ble),
-            wifi_watch_rev: drawn_revs
-                .as_ref()
-                .filter(|_| matches!(scene, Scene::WifiSurvey | Scene::WifiAp))
-                .map(|revs| revs.wifi),
-            card_painted: drawn_revs.is_some(),
+            ble,
+            wifi,
+            card_painted: painted.is_ok(),
             rotation,
+            ble_touch_down: &mut ble_touch_down,
+            button_touch_down: &mut button_touch_down,
         };
-        let nav = if let Some(pending) = pending_nav {
+        let nav = if let Some(pending) = pending.get() {
             pending
         } else {
             let Some(nav) = wait_nav(
@@ -247,6 +279,7 @@ pub async fn run(
                 &mut vol,
                 ctx,
                 &mut rotation,
+                &mut completed,
             )
             .await
             else {
@@ -256,18 +289,49 @@ pub async fn run(
         };
 
         #[cfg(feature = "radio")]
-        if matches!(nav, Nav::Prev | Nav::Next)
+        if nav.leaves_card()
             && scene == Scene::WifiSurvey
             && crate::radio::wifi_mode() == crate::radio::WifiMode::SurveyScanning
         {
             crate::radio::send_wifi_cmd(crate::radio::WifiCommand::StopSurvey);
         }
+        #[cfg(feature = "c153")]
+        let nav = if let Nav::MeshCore(request) = nav {
+            scene = match request.mode {
+                crate::meshcore::Mode::Listen => Scene::MeshCoreListen,
+                _ => Scene::MeshCoreTest,
+            };
+            let view = View::capture(&mut i2c, scene, rotation, None, draw::MeshState::Running);
+            let (result, after) = run_mesh_card(
+                &mut i2c,
+                &mut panel,
+                &busy,
+                planes,
+                &mut completed,
+                view,
+                &btn_a,
+                &btn_b,
+                &mut tp,
+                request,
+            )
+            .await;
+            if let Some(result) = result {
+                mesh_results[mesh_index(scene)] = Some(result);
+            }
+            after.unwrap_or(Nav::Refresh)
+        } else {
+            nav
+        };
+
         match nav {
             Nav::Prev => scene = scene.prev_for_model(has_radios),
             Nav::Next => scene = scene.next_for_model(has_radios),
             Nav::Refresh => {}
+            #[cfg(feature = "c153")]
+            Nav::MeshCore(_) => unreachable!("session handled before navigation"),
             #[cfg(feature = "sleep")]
             Nav::Sleep => {
+                completed.invalidate();
                 enter_sleep(
                     &mut i2c, &mut panel, &busy, planes, &mut btn_a, &mut btn_b, &mut lpwr,
                     rotation,
@@ -278,45 +342,113 @@ pub async fn run(
     }
 }
 
-/// Contextual configuration and dynamic telemetry watch revisions for card navigation polling.
-struct NavContext {
+impl Nav {
+    /// Whether navigation leaves the current card and should stop its survey.
+    #[cfg(feature = "radio")]
+    fn leaves_card(self) -> bool {
+        match self {
+            Self::Prev | Self::Next => true,
+            #[cfg(feature = "c153")]
+            Self::MeshCore(_) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The contents and rotation used to compose one completed frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct View {
+    /// Scene token and OTP policy.
     scene: Scene,
-    ble_watch_rev: Option<u32>,
-    wifi_watch_rev: Option<u32>,
-    /// Enables on-screen actions after a confirmed paint of this scene.
-    card_painted: bool,
-    /// Current in-plane page used for touch hit-testing.
+    /// Orientation applied to both SPI2 planes.
     rotation: PageRotation,
+    /// Exact visible inputs, without touch-action revision counters.
+    card: draw::Card,
 }
 
-/// State revision snapshot observed before rendering begins, tracking asynchronous radio events.
-struct DrawnRevs {
-    ble: u32,
-    wifi: u32,
+impl View {
+    /// Sample each relevant producer once before starting panel writes.
+    /// Only the legend reads fresh system I2C measurements here.
+    fn capture(
+        i2c: &mut SysI2c,
+        scene: Scene,
+        rotation: PageRotation,
+        pair: Option<(crate::radio::BlePairStatus, u32)>,
+        #[cfg(feature = "c153")] mesh: draw::MeshState,
+    ) -> Self {
+        let card = match scene {
+            Scene::Splash => draw::Card::Splash,
+            Scene::Shapes => draw::Card::Shapes,
+            Scene::Legend => draw::Card::Legend(Some(touch_bus::refresh_battery(i2c).into())),
+            Scene::Bluetooth => {
+                draw::Card::Bluetooth(pair.unwrap_or_else(crate::radio::pair_view).0)
+            }
+            Scene::WifiSurvey => {
+                draw::Card::WifiSurvey(crate::radio::wifi_mode(), crate::radio::wifi_survey_data())
+            }
+            Scene::WifiAp => draw::Card::WifiAp(crate::radio::wifi_ap_status()),
+            Scene::Nfc => draw::Card::Nfc(crate::nfc::card_state()),
+            #[cfg(feature = "c153")]
+            Scene::MeshCoreListen | Scene::MeshCoreTest => draw::Card::MeshCore {
+                test: scene == Scene::MeshCoreTest,
+                state: mesh,
+                fault: crate::lora::fault(),
+                available: crate::lora::boot_available(),
+            },
+            #[cfg(not(feature = "c153"))]
+            Scene::MeshCoreListen | Scene::MeshCoreTest => draw::Card::MeshCoreUnavailable,
+            Scene::Tones => draw::Card::Tones,
+            Scene::Targets => draw::Card::Targets,
+        };
+        Self {
+            scene,
+            rotation,
+            card,
+        }
+    }
 }
 
-/// Renders a card onto framebuffers and executes e-paper refresh while concurrently
-/// monitoring BUTTON A and BUTTON B so navigation presses during paint are not dropped.
+/// The displayed frame's input mapping and revisions. Changes that arrive
+/// during BUSY are still pending when the UI begins its next poll.
+struct NavContext<'a> {
+    /// Current scene in the carousel.
+    scene: Scene,
+    /// BLE state and action revision sampled before the paint.
+    ble: Option<(crate::radio::BlePairStatus, u32)>,
+    /// Wi-Fi manager revision sampled before the paint.
+    wifi: Option<u32>,
+    /// Only confirmed glass may accept an on-screen action.
+    card_painted: bool,
+    /// Captured orientation for touch hit testing.
+    rotation: PageRotation,
+    /// Track a single finger across status redraws.
+    ble_touch_down: &'a mut bool,
+    /// Avoid retriggering Wi-Fi, NFC and MeshCore actions on a held finger.
+    button_touch_down: &'a mut bool,
+}
+
+/// Render the captured frame while keeping BUTTON A and BUTTON B responsive.
+/// Only the button future is cancelled when the complete SPI2 paint returns.
 #[allow(clippy::too_many_arguments)]
 async fn paint_with_buttons(
     i2c: &mut SysI2c,
     panel: &mut Panel,
     busy: &Input<'static>,
-    scene: Scene,
     planes: &mut Planes,
-    rotation: PageRotation,
+    completed: &mut PaintedView<View>,
+    view: View,
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    pending_nav: &mut Option<Nav>,
-) -> Result<DrawnRevs, PanelError> {
+    pending: &Cell<Option<Nav>>,
+) -> Result<bool, PanelError> {
     match select(
-        paint(i2c, panel, busy, scene, planes, rotation),
-        monitor_buttons_during_paint(btn_a, btn_b, pending_nav),
+        paint(i2c, panel, busy, planes, completed, view),
+        monitor_buttons_during_paint(btn_a, btn_b, pending),
     )
     .await
     {
-        Either::First(revs) => revs,
-        Either::Second(_) => unreachable!(),
+        Either::First(result) => result,
+        Either::Second(never) => match never {},
     }
 }
 
@@ -325,7 +457,7 @@ async fn paint_with_buttons(
 async fn monitor_buttons_during_paint(
     btn_a: &Input<'static>,
     btn_b: &Input<'static>,
-    pending_nav: &mut Option<Nav>,
+    pending_nav: &Cell<Option<Nav>>,
 ) -> ! {
     let mut prev_a = btn_a.is_high();
     let mut prev_b = btn_b.is_high();
@@ -358,9 +490,9 @@ async fn monitor_buttons_during_paint(
                 let duration = sampled_at.duration_since(start);
                 #[cfg(feature = "sleep")]
                 if duration >= Duration::from_millis(BUTTON_HOLD_SLEEP_MS.into())
-                    && pending_nav.is_none()
+                    && pending_nav.get().is_none()
                 {
-                    *pending_nav = Some(Nav::Sleep);
+                    pending_nav.set(Some(Nav::Sleep));
                 }
                 if !a_held && duration >= Duration::from_millis(BUTTON_HOLD_PCM_MS.into()) {
                     #[cfg(feature = "mic")]
@@ -375,70 +507,179 @@ async fn monitor_buttons_during_paint(
             a_down = None;
             a_held = false;
             prev_a = now_a;
-            if !held && pending_nav.is_none() {
+            if !held && pending_nav.get().is_none() {
                 crate::beep::click();
-                *pending_nav = Some(Nav::Prev);
+                pending_nav.set(Some(Nav::Prev));
             }
         } else {
             prev_a = now_a;
         }
 
         // BUTTON B down-press (falling edge) triggers immediate key-click and queues next card
-        if prev_b && !now_b && pending_nav.is_none() {
+        if prev_b && !now_b && pending_nav.get().is_none() {
             crate::beep::click();
-            *pending_nav = Some(Nav::Next);
+            pending_nav.set(Some(Nav::Next));
         }
         prev_b = now_b;
     }
 }
 
-/// Renders a card into framebuffers and triggers an e-paper refresh waveform.
-///
-/// Returns the BLE and Wi-Fi state revisions observed before rendering began, allowing
-/// caller tasks to detect if asynchronous radio events arrived during the panel refresh.
-///
-/// The mono path enforces the shared ten-partial budget for every redraw,
-/// including same-card telemetry and orientation changes. Panel SPI2 and
-/// system-I2C EPD_RST sequencing remain in [`Panel::paint_mono_fast`], whose
-/// cooperative waits let the executor poll the button-monitoring future.
+/// Return false for an identical completed frame. Otherwise compose from
+/// the captured inputs and record those same inputs after BUSY completes.
 async fn paint(
     i2c: &mut SysI2c,
     panel: &mut Panel,
     busy: &Input<'static>,
-    scene: Scene,
     planes: &mut Planes,
-    rotation: PageRotation,
-) -> Result<DrawnRevs, PanelError> {
-    let ble_rev = crate::radio::state_rev();
-    let wifi_rev = crate::radio::wifi_state_rev();
-    share::store_scene(scene);
-    cdc::scene(scene);
-    if scene == Scene::Targets {
+    completed: &mut PaintedView<View>,
+    view: View,
+) -> Result<bool, PanelError> {
+    if !completed.begin(&view) {
+        return Ok(false);
+    }
+    share::store_scene(view.scene);
+    cdc::scene(view.scene);
+    if view.scene == Scene::Targets {
         panel.enter_mono(i2c, busy).await?;
-        return Ok(DrawnRevs {
-            ble: ble_rev,
-            wifi: wifi_rev,
-        });
-    }
-    let charge = if scene == Scene::Legend {
-        Some(touch_bus::refresh_battery(i2c))
     } else {
-        touch_bus::last_charge()
+        if let Some(us) = draw::render(view.card, &mut planes.bw, &mut planes.red, view.rotation) {
+            cdc::snowflake(us);
+        }
+        if view.scene.uses_gray() {
+            panel.paint_gray(i2c, &planes.bw, &planes.red, busy).await?;
+        } else {
+            panel
+                .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
+                .await?;
+        }
+    }
+    completed.complete(view);
+    // The heartbeat replays scene and panel stamps. This event identifies a
+    // Bluetooth frame that actually completed its own BUSY cycle.
+    if let draw::Card::Bluetooth(status) = view.card {
+        let state = match status {
+            crate::radio::BlePairStatus::Starting => "starting",
+            crate::radio::BlePairStatus::Advertising => "advertising",
+            crate::radio::BlePairStatus::Connected => "connected",
+            crate::radio::BlePairStatus::Pairing(_) => "pairing",
+            crate::radio::BlePairStatus::Success => "secured",
+            crate::radio::BlePairStatus::Disconnecting => "disconnecting",
+            crate::radio::BlePairStatus::Failed(_) => "failed",
+            crate::radio::BlePairStatus::Disabled => "disabled",
+        };
+        if let Some(stamp) = crate::panel::last() {
+            esp_println::println!("simple-debug: pair_paint state={state} mode={}", stamp.mode);
+        }
+    }
+    Ok(true)
+}
+
+/// Map the two MeshCore scenes onto their independent last-window summaries.
+#[cfg(feature = "c153")]
+fn mesh_index(scene: Scene) -> usize {
+    usize::from(scene == Scene::MeshCoreTest)
+}
+
+/// Paint Stop before leasing SPI3. Keep the GPIO4 falling edge pending and
+/// poll physical navigation and host cancellation concurrently. Only the
+/// button watcher is cancelled. The radio must finish and verify shutdown
+/// before advancing to another card or Button A sleep.
+#[cfg(feature = "c153")]
+#[allow(clippy::too_many_arguments)]
+async fn run_mesh_card(
+    i2c: &mut SysI2c,
+    panel: &mut Panel,
+    busy: &Input<'static>,
+    planes: &mut Planes,
+    completed: &mut PaintedView<View>,
+    view: View,
+    btn_a: &Input<'static>,
+    btn_b: &Input<'static>,
+    tp: &mut Flex<'static>,
+    request: crate::meshcore::Request,
+) -> (Option<crate::lora::Finished>, Option<Nav>) {
+    use crate::{lora, mesh_control};
+
+    mesh_control::begin(request.id);
+    let pending = Cell::new(None);
+    let run = async {
+        if !lora::boot_available() {
+            mesh_control::reject(request.id, "radio_fault");
+            return None;
+        }
+        if paint(i2c, panel, busy, planes, completed, view)
+            .await
+            .is_err()
+        {
+            mesh_control::reject(request.id, "panel_paint");
+            return None;
+        }
+        if request.id == 0 {
+            // Drain the Start contact while the radio is still parked. During
+            // the session no FT6336G I2C reads contend with the radio controls.
+            let release = Instant::now() + Duration::from_millis(400);
+            while tp.is_low() && Instant::now() < release && pending.get().is_none() {
+                let _ = touch_bus::read_points(i2c, false, false);
+                Timer::after(Duration::from_millis(NAV_POLL_MS.into())).await;
+            }
+        }
+        let touch = lora::arm_touch_stop(tp);
+        let stop = || {
+            match pending.get() {
+                Some(Nav::Prev | Nav::Next) => return Some(lora::End::Navigation),
+                #[cfg(feature = "sleep")]
+                Some(Nav::Sleep) => return Some(lora::End::Sleep),
+                _ => {}
+            }
+            if mesh_control::stopped(request.id) {
+                return Some(lora::End::Host);
+            }
+            touch.is_interrupt_set().then_some(lora::End::Touch)
+        };
+        Some(
+            lora::run(
+                i2c,
+                request.id,
+                request.mode,
+                lora::WINDOW,
+                request.utc,
+                stop,
+            )
+            .await,
+        )
     };
-    if let Some(us) = draw::render(scene, &mut planes.bw, &mut planes.red, charge, rotation) {
-        cdc::snowflake(us);
+    let result = match select(run, monitor_buttons_during_paint(btn_a, btn_b, &pending)).await {
+        Either::First(result) => result,
+        Either::Second(never) => match never {},
+    };
+    mesh_control::end();
+    (
+        result,
+        pending
+            .get()
+            .filter(|_| result.is_none_or(|result| result.parked)),
+    )
+}
+
+/// Route one FT6336G contact on the painted Disconnect control to the BLE
+/// worker. Track the held finger through redraws and delegate link teardown
+/// to the task that owns the controller.
+fn handle_ble_touch(
+    sample: &TouchSample,
+    painted_revision: Option<u32>,
+    rotation: PageRotation,
+    touch_down: &mut bool,
+) {
+    let down = sample.n > 0;
+    let was_down = core::mem::replace(touch_down, down);
+    let Some(revision) = painted_revision.filter(|_| down && !was_down) else {
+        return;
+    };
+    let hit = display::framebuffer_to_page(sample.x, sample.y, rotation)
+        .is_some_and(|(x, y)| draw::bluetooth_disconnect_hit(x, y, rotation));
+    if hit && crate::radio::request_ble_disconnect(revision) {
+        crate::beep::click();
     }
-    if scene.uses_gray() {
-        panel.paint_gray(i2c, &planes.bw, &planes.red, busy).await?;
-    } else {
-        panel
-            .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-            .await?;
-    }
-    Ok(DrawnRevs {
-        ble: ble_rev,
-        wifi: wifi_rev,
-    })
 }
 
 /// Waits for tactile button presses, right-edge touch slider gestures, auto-refresh timeouts, BLE/Wi-Fi state changes, or on-screen touch buttons.
@@ -469,8 +710,9 @@ async fn wait_nav(
     tp: &mut Flex<'static>,
     lamp: &mut LampSlide,
     vol: &mut VolumeSlide,
-    mut ctx: NavContext,
+    mut ctx: NavContext<'_>,
     #[cfg_attr(not(feature = "orient"), allow(unused_variables))] rotation: &mut PageRotation,
+    completed: &mut PaintedView<View>,
 ) -> Option<Nav> {
     let mut prev_a = btn_a.is_high();
     let mut prev_b = btn_b.is_high();
@@ -479,7 +721,6 @@ async fn wait_nav(
     let started = Instant::now();
     let legend_refresh_at = (ctx.scene == Scene::Legend)
         .then(|| started + Duration::from_millis(LEGEND_AUTO_REFRESH_MS.into()));
-    let mut button_touch_down = false;
     #[cfg(feature = "orient")]
     let mut imu_poll = PeriodicDeadline::new(IMU_POLL_MS, IMU_POLL_MS);
     #[cfg(feature = "orient")]
@@ -554,13 +795,18 @@ async fn wait_nav(
             let _ = lamp.feed(i2c, &sample, ctx.rotation);
             let _ = vol.feed(&sample, ctx.rotation);
         }
+        let ble_touch_rev = ctx
+            .ble
+            .filter(|_| ctx.card_painted)
+            .map(|(_, revision)| revision);
+        handle_ble_touch(&sample, ble_touch_rev, ctx.rotation, ctx.ble_touch_down);
 
         // Wi-Fi action button is laid out in page space; map physical touch → page.
         if sample.n >= 1 {
-            if ctx.card_painted && !button_touch_down {
-                button_touch_down = true;
+            if ctx.card_painted && !*ctx.button_touch_down {
+                *ctx.button_touch_down = true;
                 let is_hit = display::framebuffer_to_page(sample.x, sample.y, ctx.rotation)
-                    .is_some_and(|(px, py)| draw::wifi_action_hit(px, py, ctx.rotation));
+                    .is_some_and(|(px, py)| draw::bottom_action_hit(px, py, ctx.rotation));
 
                 if is_hit {
                     let can_trigger = match ctx.scene {
@@ -581,7 +827,7 @@ async fn wait_nav(
                         crate::beep::click();
 
                         // 1. Immediately highlight button box on glass:
-                        let (bx, by, bw, bh) = draw::wifi_action_rect(ctx.rotation);
+                        let (bx, by, bw, bh) = draw::bottom_action_rect(ctx.rotation);
                         draw::invert_page_rect(
                             &mut planes.bw,
                             &mut planes.red,
@@ -591,6 +837,7 @@ async fn wait_nav(
                             bh,
                             ctx.rotation,
                         );
+                        completed.invalidate();
                         if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
                             .await
@@ -651,6 +898,7 @@ async fn wait_nav(
                             bh,
                             ctx.rotation,
                         );
+                        completed.invalidate();
                         if panel
                             .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
                             .await
@@ -683,171 +931,42 @@ async fn wait_nav(
                     }
                 }
 
-                if ctx.scene == Scene::Lora {
-                    let maybe_page = display::framebuffer_to_page(sample.x, sample.y, ctx.rotation);
-                    let is_tx_hit = maybe_page
-                        .is_some_and(|(px, py)| draw::lora_tx_btn_hit(px, py, ctx.rotation));
-                    let is_rx_hit = maybe_page
-                        .is_some_and(|(px, py)| draw::lora_rx_btn_hit(px, py, ctx.rotation));
-
-                    if is_tx_hit {
-                        crate::beep::click();
-
-                        // 1. Immediately highlight TX button box on glass:
-                        let (bx, by, bw, bh) = draw::lora_tx_btn_rect(ctx.rotation);
-                        draw::invert_page_rect(
-                            &mut planes.bw,
-                            &mut planes.red,
-                            bx,
-                            by,
-                            bw,
-                            bh,
-                            ctx.rotation,
-                        );
-                        if panel
-                            .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await
-                            .is_err()
-                        {
-                            ctx.card_painted = false;
-                            continue;
-                        }
-
-                        // 2. Perform safe single-burst transmission:
-                        if let Some(sample) = crate::lora::transmit_ping(i2c).await {
-                            crate::beep::click();
-                            crate::cdc::lora_tx(&sample);
-                        }
-                        return Some(Nav::Refresh);
-                    } else if is_rx_hit {
-                        crate::beep::click();
-
-                        // Show the listening label before the radio session starts.
-                        let target_freq = crate::lora::current_sniffer_freq_hz();
-                        draw::draw_lora(
-                            &mut planes.bw,
-                            &mut planes.red,
-                            ctx.rotation,
-                            crate::lora::LoraCardState::Listening {
-                                freq_khz: target_freq / 1_000,
-                            },
-                        );
-                        if panel
-                            .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await
-                            .is_err()
-                        {
-                            ctx.card_painted = false;
-                            continue;
-                        }
-
-                        // 2. Perform up to 60s sniffer window (aborted by touch or buttons):
-                        match crate::lora::listen_rx(i2c, btn_a, btn_b, tp).await {
-                            Ok(Some(sample)) => {
-                                crate::beep::click();
-                                crate::cdc::lora_rx(&sample);
-                            }
-                            Ok(None) => {}
-                            Err(_) => {}
-                        }
-                        return Some(Nav::Refresh);
-                    }
-                }
-
                 #[cfg(feature = "c153")]
-                if ctx.scene == Scene::LoraScan {
-                    let maybe_page = display::framebuffer_to_page(sample.x, sample.y, ctx.rotation);
-                    let hit_scan = maybe_page
-                        .is_some_and(|(px, py)| draw::lora_scan_action_hit(px, py, ctx.rotation));
-
-                    if hit_scan {
+                if is_hit && crate::lora::boot_available() {
+                    let mode = match ctx.scene {
+                        Scene::MeshCoreListen => Some(crate::meshcore::Mode::Listen),
+                        Scene::MeshCoreTest => Some(crate::meshcore::Mode::Test),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
                         crate::beep::click();
-
-                        // 1. Immediately indicate active scan state and render [ STOP SCAN ]:
-                        crate::lora::set_scanning(true);
-                        draw::render(
-                            ctx.scene,
-                            &mut planes.bw,
-                            &mut planes.red,
-                            None,
-                            ctx.rotation,
-                        );
-                        if panel
-                            .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                            .await
-                            .is_err()
-                        {
-                            crate::lora::set_scanning(false);
-                            ctx.card_painted = false;
-                            continue;
-                        }
-
-                        // Debounce initial tap:
-                        for _ in 0..20 {
-                            if tp.is_high() {
-                                break;
-                            }
-                            Timer::after(Duration::from_millis(20)).await;
-                        }
-
-                        // The scanner takes over this UI task between channel
-                        // polls, so latch a short GPIO4 touch edge while the
-                        // screen still shows [ STOP SCAN ].
-                        let touch_irq = crate::lora::arm_touch_stop(tp);
-
-                        // Run continuous scan sweeps across the 104 channels:
-                        while crate::lora::run_scan_sweep(i2c, btn_a, btn_b, &touch_irq, true).await
-                        {
-                            draw::render(
-                                ctx.scene,
-                                &mut planes.bw,
-                                &mut planes.red,
-                                None,
-                                ctx.rotation,
-                            );
-                            if panel
-                                .paint_mono_fast(i2c, &planes.bw, &planes.red, busy)
-                                .await
-                                .is_err()
-                                || btn_a.is_low()
-                                || btn_b.is_low()
-                                || touch_irq.is_low()
-                                || touch_irq.is_interrupt_set()
-                            {
-                                break;
-                            }
-                        }
-
-                        drop(touch_irq);
-
-                        crate::lora::set_scanning(false);
-
-                        // Debounce stop tap:
-                        for _ in 0..20 {
-                            if tp.is_high() {
-                                break;
-                            }
-                            Timer::after(Duration::from_millis(20)).await;
-                        }
-
-                        return Some(Nav::Refresh);
+                        return Some(Nav::MeshCore(crate::meshcore::Request {
+                            id: 0,
+                            mode,
+                            utc: None,
+                        }));
                     }
                 }
             }
-        } else if sample.n == 0 {
-            button_touch_down = false;
+        } else {
+            *ctx.button_touch_down = false;
         }
 
-        // Radio / orientation refresh after buttons so a same-tick edge wins.
-        if let Some(rev) = ctx.ble_watch_rev {
-            if crate::radio::state_rev() != rev {
-                return Some(Nav::Refresh);
-            }
+        #[cfg(feature = "c153")]
+        if let Some(request) = crate::mesh_control::take() {
+            return Some(Nav::MeshCore(request));
         }
-        if let Some(rev) = ctx.wifi_watch_rev {
-            if crate::radio::wifi_state_rev() != rev {
-                return Some(Nav::Refresh);
-            }
+
+        // Check what was sampled before BUSY, rather than acknowledging
+        // producer updates that never supplied pixels to a completed frame.
+        if ctx
+            .ble
+            .is_some_and(|view| crate::radio::pair_view() != view)
+            || ctx
+                .wifi
+                .is_some_and(|rev| crate::radio::wifi_state_rev() != rev)
+        {
+            return Some(Nav::Refresh);
         }
 
         #[cfg(feature = "orient")]
@@ -926,9 +1045,11 @@ pub(crate) async fn bench_panel(
     use crate::bench;
 
     let rotation = PageRotation::Portrait0;
+    let mut completed = PaintedView::new();
     for scene in [Scene::Splash, Scene::Shapes, Scene::Tones] {
         let started = Instant::now();
-        let result = paint(i2c, panel, busy, scene, planes, rotation)
+        let view = View::capture(i2c, scene, rotation, None, draw::MeshState::Idle);
+        let result = paint(i2c, panel, busy, planes, &mut completed, view)
             .await
             .map(|_| ());
         bench::panel_paint(scene.as_str(), started, &result);

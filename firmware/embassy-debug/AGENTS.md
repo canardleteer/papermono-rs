@@ -8,7 +8,7 @@ and auto-detects board hardware at startup via non-destructive ST25R3916 NFC
 probe at I2C address `0x50`:
 
 - When detected on PaperMono (`C153`), it enables LoRa SPI and the full 11-card
-  carousel (`Splash`, `LoraScan`, `Lora`, `Nfc`, `WifiAp`, `WifiSurvey`,
+  carousel (`Splash`, `MeshCoreListen`, `MeshCoreTest`, `Nfc`, `WifiAp`, `WifiSurvey`,
   `Bluetooth`, `Legend`, `Shapes`, `Tones`, `Targets`).
 - When unpopulated on PaperMono-Lite (`C153-Lite`), it sets
   `BoardModel::PaperMonoLite`, leaves all radio GPIOs completely quiescent
@@ -84,11 +84,9 @@ invalidates the baseline and emits `panel_error`. Keep physical button
 navigation available. A successful paint is required to score a touch
 target, enter light sleep, or launch a radio action from the glass.
 
-Eleven cards: splash Ferris + `papermono-rs`, lora_scan
-(US915 LoRa channel energy sweeper + packet detection
-across 104 slots; touch `[ START SCAN ]`), lora (Stamp
-LoRa-1262 transceiver test ping + up to 60 s packet sniffer;
-touch `[ TX PING ]` / `[ LISTEN RX ]`), nfc (ST25R3916 near
+Eleven cards: splash Ferris + `papermono-rs`, MeshCore Listen
+(passive counts and RSSI/SNR), MeshCore Test (signed advert and directed
+TRACE), nfc (ST25R3916 near
 field communication tag poll; touch `[ POLL TAG ]`), wifi_ap
 (WPA2 SoftAP `PaperMono-AP` / `mono2026` + DHCP + JSON HTTP at
 `http://192.168.4.1/`; touch `[ START HOTSPOT ]`; mutually
@@ -117,7 +115,14 @@ Only `radio` enables crypto: `csprng` registers one ChaCha12 RNG and links
 the AES-128 ECB/CMAC and P-256 ECDH software drivers. Seed it from an
 enabled HAL TRNG, then release both the TRNG and temporary ADC source
 before BLE or Wi-Fi initialization. Unseeded calls fail explicitly.
-Bonds remain RAM-only; passkeys, CDC events and GATT retain their behavior.
+Bonds remain in RAM. The Bluetooth card offers **Disconnect** for the
+active link. Match a touch to the revision of the painted card, then let
+the BLE worker await HCI disconnection. Publish **Ready to pair** when the
+controller resumes advertising after either peer closes the link.
+Send a Security Request only when TrouBLE has no bond for the peer. On
+a saved-bond reconnect, `pair state=bond_encrypted` marks resumed encryption
+and `pair ok` updates the card. Verify the encrypted token read after
+reconnection as well as after passkey entry.
 Pairing and coexistence require on-unit validation for each SKU.
 
 Use Embassy monotonic time for heartbeat and navigation deadlines. A late
@@ -140,8 +145,8 @@ station mode. Drop the controller if recovery fails.
 
 ## LoRa lifecycle
 
-C153 diagnostics use one explicit startup/shutdown pair per ping,
-receive window or sweep. Board hooks confirm `PYG2` mode, drive, latch
+C153 diagnostics use one explicit startup/shutdown pair per MeshCore
+window. Board hooks confirm `PYG2` mode, drive, latch
 and sample at startup and shutdown; every TX also confirms at interval
 one. Antenna control stays high until shutdown. Verification errors
 block TX and trigger cleanup, retaining warning evidence on both cards.
@@ -155,10 +160,10 @@ lease converts it to Async for awaited transfers and restores the idle slot on
 Drop.
 `ExclusiveDevice` composes borrowed NSS and raises it before remembered
 shutdown recovery. Await command sequences; user stops occur between them.
-Guard the GPIO4 touch interrupt during receive and sweep so the pin is
+Guard the GPIO4 touch interrupt during a MeshCore window so the pin is
 disarmed and cleared when its scope ends. Release it for normal touch polling
 and keep SX1262 shutdown in the awaited lifecycle paths.
-Ping has a nonzero 300 ms hardware TX limit and reports timeout/read failures.
+Each frame has a nonzero hardware TX timer computed from its airtime.
 Managed RX handles CRC/header rejection, observed-bit acknowledgement, FIFO
 wrapping and RTC cleanup. Failed reads never supply invented signal values.
 Fractional packet readings use `lora_metrics`; existing CDC lines remain stable.
@@ -170,7 +175,7 @@ configuration and C153 evidence. RF validation needs hardware measurements.
 `Splash` is the landing card (index 0). The forward walk
 (`next()` / BUTTON B / down-press) displays newer interactive
 feature cards first in reverse chronological order of feature
-introduction (`LoraScan` → `Lora` → `Nfc` → `WifiAp` →
+introduction (`MeshCoreListen` → `MeshCoreTest` → `Nfc` → `WifiAp` →
 `WifiSurvey` → `Bluetooth` → `Legend` → `Shapes`), followed by
 baseline display calibration cards (`Tones` → `Targets`),
 wrapping back to `Splash`. When developing or validating new
@@ -188,8 +193,9 @@ Silicon facts: hardware
 [measure.md](../../.agents/skills/m5stack-papermono-hardware/references/measure.md)
 and [display.md](../../.agents/skills/m5stack-papermono-hardware/references/display.md).
 
-Flash only after the human is in download mode (hold red
-~2 s until blink):
+For manual download mode, hold red for about 2 s until it blinks.
+An authorized `flash-app --usb-reset` can enter download mode over
+the native USB-Serial/JTAG controller.
 
 ```shell
 cargo xtask build-fw embassy-debug
@@ -280,43 +286,17 @@ cadence remains unconfirmed on either SKU.
      fields; CDC should print `wifi_http`.
    - Disconnect and confirm client count drops on glass / CDC.
 
-## LoRa verification workflow (`c153`)
+## MeshCore verification workflow (`c153`)
 
-On `C153`, the Stamp LoRa-1262 (Semtech SX1262) transceiver is
-exercised via two interactive cards:
-
-Both use the BSP's rail-first startup: wait 200 ms before reset,
-assert it for 100 ms, release it and wait 200 ms before BUSY readiness.
-Keep PYG2 high until shutdown and preserve the existing PA/OCP profile.
-Physical delay measurements remain open on C153. See the
-[LoRa bench checks](../../.agents/skills/m5stack-papermono-hardware/resources/not-yet-confirmed.md#nyc-lora-async-timing).
-
-1. **LoRa Sweeper (`lora_scan`)**:
-   - Sweeps across all 104 US915 channels (902.125 MHz to 927.875 MHz).
-   - Touch `[ START SCAN ]` to begin continuous sweeping passes (~2.5 s/pass).
-   - Applies double-duty scanning with doubled dwell time (25 ms vs 10 ms)
-     on expected primary channels (slots 61..=63 and slot 19).
-   - Generates acoustic tone feedback via GPIO42 passive buzzer: a 25 ms
-     click on elevated RSSI activity (above -105 dBm) and an 80 ms tone on
-     packet detection.
-   - Emits `simple-debug: lora_scan slot=... freq=... rssi=... packets=...`
-     telemetry at the completion of each pass over CDC.
-   - Touch anywhere on the panel to stop sweeping (`[ STOP SCAN ]`). GPIO4's
-     active-low falling edge is latched across radio polls so a short tap is
-     not lost.
-
-2. **LoRa Transceiver (`lora`)**:
-   - Touch `[ TX PING ]` for a bench-safe test transmission: 915.0 MHz,
-     clamped to +14 dBm (25 mW), 60 mA hardware OCP current limit, 58 ms
-     airtime, with immediate return to Standby RC and power-down. Emits
-     `lora_tx` telemetry over CDC.
-   - Touch `[ LISTEN RX ]` for an extended packet sniffer window (up to 60 s).
-     While listening, the button changes to `[ STOP RX ]`; tap it to end the
-     window early. The same GPIO4 falling-edge latch handles this stop.
-     Starts on 917.625 MHz and alternates to 906.875 MHz using SF11 / BW
-     250 kHz / CR 4/5 / Sync Word `0x24B4`. Emits an 80 ms tone
-     and logs `lora_rx freq=... rssi=... snr=... len=... preview=...` over
-     CDC upon receiving a packet. Buttons also abort early.
+Use the BSP profile at 910.525 MHz, 62.5 kHz, SF7 and CR 4/5. Verify the
+radio boots into RC standby and parks before showing Start. On the
+passive card, check receive counts and lossless RSSI/SNR on CDC with zero
+TX attempts. For Test, check one signed direct advert and the 60-second
+reply window. Use a brief GPIO4 tap and then a physical navigation edge
+to check both cancellation paths and verify `parked=1`. The optional
+`cargo xtask meshcore-check --active` run targets up to three recently
+heard, verified peer prefixes. Check the matching reply or timeout for
+each request. [LoRa bench checks](../../.agents/skills/m5stack-papermono-hardware/resources/not-yet-confirmed.md#nyc-lora-session-recovery).
 
 ## NFC verification workflow (`c153`)
 

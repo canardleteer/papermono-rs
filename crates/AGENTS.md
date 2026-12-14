@@ -84,3 +84,7 @@ default-member. Nearest rules:
 Maintain this file according to the [AGENTS.md standard](https://agents.md/),
 and keep it portable across compatible agent clients, without
 assumptions about user-specific paths or session state.
+
+C153 MeshCore modulation and packet presets live in
+`m5stack-papermono::lora`. Use those same settings for RX, TX and the
+Semtech airtime calculation. [Pin map](../.agents/skills/m5stack-papermono-hardware/references/pin-map.md#lora-session-ownership).

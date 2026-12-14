@@ -15,8 +15,9 @@ revisions. Use `--locked` for validation. The
 | Firmware | `esp-hal` drives the ESP32-S3. The interactive image uses `esp-rtos` and Embassy for async tasks. |
 | NFC (`C153`) | The in-tree `st25r3916` driver uses the CTAP and CBOR ecosystem to decode smart-card responses. |
 | LoRa (`C153`) | `sx1262-phy` uses `lora-phy` and `lora-modulation`. The C153 board crate supplies power, reset, and antenna control. |
+| MeshCore (`C153`) | The Embassy image uses the pinned `meshpkt-rs` codec and `ed25519-dalek` for signed adverts. The test identity stays in RAM. |
 | BLE and Wi-Fi | The Embassy `radio` feature uses `esp-radio`. TrouBLE and Embassy crypto handle BLE pairing. Embassy networking and `edge-dhcp` serve the WPA2 hotspot. |
-| Host USB and snapshots | `espflash` provides flash access, and `nusb` provides native USB CDC monitoring. |
+| Host USB and snapshots | `espflash` provides flash access, and `nusb` provides native USB CDC monitoring and MeshCore commands. |
 
 See [crate roles and driver constraints](CRATES.md) and the
 [firmware feature flags](../firmware/embassy-debug/Cargo.toml).
@@ -90,8 +91,8 @@ cargo xtask build-fw embassy-debug --no-default-features \
   --features touch,panel,orient
 ```
 
-Use the dependency tree to confirm that the radio-disabled build omits
-TrouBLE, Embassy crypto, and `rand_chacha`.
+Use the dependency tree to confirm that a build with both `radio` and
+`c153` disabled omits TrouBLE, Embassy crypto, and `rand_chacha`.
 
 ```shell
 cargo tree --locked -p embassy-debug-fw --target xtensa-esp32s3-none-elf \

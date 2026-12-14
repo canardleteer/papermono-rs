@@ -25,12 +25,13 @@ Do not open a port unless a human asked. Silicon facts live in
 | `backup-factory-firmware` | live dump yes; `--import` no | Uncertain stock: `--name SLUG` or `--as-original`. Write-once under `developer-data/backups/`. Dump length is the measured size. Alias `backup-firmware`. `--import DIR` is host-only (`flash.bin` / `flash-16mb.bin`; refuse `flash-32mb.bin` unless length matches) |
 | `confirm-factory-firmware` | yes | Compare live flash to the matching original, or `--capture SLUG`. Writes gitignored divergence JSON. Does not rewrite the snapshot |
 | `restore-factory-firmware` | yes | `write_bin` of **that unit's** original, or `--capture SLUG`. Requires `--yes`. Full image at `0x0`, or `--part LABEL`. Never a full-chip erase |
-| `flash-app` | yes | Write and verify the `--image FILE` application payload in snapshot **`factory`**. Requires `--yes` and a matching original or `--capture`. `--force` is an original-only override that checks live flash size and factory geometry. Both SKUs use `0x10000` / `0xF00000`. `--boot` attempts a guarded watchdog restart after verification. Short-press red when the board remains in download mode |
+| `flash-app` | yes | Write and verify the `--image FILE` application payload in snapshot **`factory`**. Requires `--yes` and a matching original or `--capture`. `--usb-reset` enters download mode over native USB. `--force` is an original-only override that checks live flash size and factory geometry. Both SKUs use `0x10000` / `0xF00000`. `--boot` attempts a guarded watchdog restart after verification. Short-press red when the board remains in download mode |
 | `vet-idle-log` | no | Idle grammar: `hello image=` / `sku=`, at least one `hb`, no `mac`, no `edge`, idle `btn_a=1 btn_b=1`. `--image embassy-debug` for the Embassy image. `--allow-activity` for a busy capture. Parse lives in `papermono-log`. There is no `learn-uart` |
 | `ci` | no | Formatting, host Clippy and tests, the [Xtensa Clippy matrix](../../../../xtask/src/ci.rs), Markdown, dependency usage, and RustSec. `--release-firmware` adds link, package, and validation for the default and `lite` variants of both firmware packages |
 | `monitor` | yes | USB-Serial/JTAG listen at 115200 via usbfs CDC (no ACM TTY, no `--acm-tty`). Needs the [usbfs udev rule](#usbfs-udev-for-monitor). After a listen, ACM may be gone; `--port /dev/bus/usb/BBB/DDD` from `lsusb` still works. `--reset` is in `--help` as **do not use**: Lite live DTR/RTS left CDC silent. Short-press red. Not download |
 | `build-fw` | no | Host-only. Locked `cargo +esp metadata` resolves the target directory, including `CARGO_TARGET_DIR`. Build, package with `espflash save-image`, and check the ESP32-S3 application against the measured 15 MiB `factory` partition. ELF and validated `.bin` land under `xtensa-esp32s3-none-elf/release-fw/` in the target directory |
 | `encode-assets` | no | Host-only. Rasterize and pack SVG line art into 1bpp firmware bitmaps (`ferris.1bpp`, `ferris-inv.1bpp`) and record SHA-256 in `ferris-happy-line-art.svg.sha256` |
+| `meshcore-check` | yes | C153 passive MeshCore reception under the same session lock. Explicit `--active` adds one signed advert and up to three Direct Pings. Ctrl-C requests shutdown and waits for the park result |
 
 ```shell
 cargo xtask detect-connected
@@ -60,6 +61,11 @@ payload; run `cargo xtask build-fw` first. `--force` is for an
 already-copied original when the device identity does not match; it
 still requires all originals to match live flash size and agree on
 factory geometry.
+
+`--usb-reset` uses the flasher library's download entry sequence on native
+Espressif USB-Serial/JTAG. The live board and snapshot are matched before
+writing. Use the red power-button hold if USB entry is unavailable.
+[Espressif USB download guidance](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/usb-serial-jtag-console.html#uploading-the-application).
 
 The watchdog restart uses the flasher library's ESP32-S3 USB and strap
 checks. A completed request confirms that the reset was sent. Observe the

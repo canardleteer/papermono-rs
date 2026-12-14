@@ -257,6 +257,9 @@ pub async fn bring_up(i2c: &mut SysI2c) -> Option<u8> {
 
     if ioe_ack && pm1 {
         lamp_on(i2c);
+        let confirmation = lamp_readback(i2c);
+        BOOT_LAMP.lock(|cell| cell.set(Some(confirmation)));
+        report_boot_lamp();
     }
 
     store_i2c(I2cSample {
@@ -275,6 +278,56 @@ pub async fn bring_up(i2c: &mut SysI2c) -> Option<u8> {
     });
     crate::nfc::init_status(nfc);
     ioe_addr
+}
+
+/// Digital evidence for M5PM1 PWM0 and the expander EPD supply enable.
+#[derive(Clone, Copy)]
+pub(crate) struct LampReadback {
+    /// Requested duty from the M5PM1 setup path.
+    pub(crate) duty: Option<u16>,
+    /// Low and high/control PWM0 register bytes match the requested duty.
+    pub(crate) pwm_ok: bool,
+    /// Sampled level on M5IOE1 EPD_VDD_ENABLE, absent on I2C failure.
+    pub(crate) epd_vdd: Option<u8>,
+}
+
+/// Initial supply and PWM confirmation replayed for late CDC monitors.
+static BOOT_LAMP: embassy_sync::blocking_mutex::CriticalSectionMutex<
+    core::cell::Cell<Option<LampReadback>>,
+> = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
+
+/// Read the existing frontlight settings without changing the duty or rail.
+pub(crate) fn lamp_readback(i2c: &mut SysI2c) -> LampReadback {
+    let epd_vdd = ioe::read_input(i2c, ioe1::EPD_VDD_ENABLE)
+        .ok()
+        .map(u8::from);
+    let mut pm1 = m5stack_papermono_lite::m5pm1::M5pm1::new(i2c, addresses::M5PM1);
+    let pwm = pm1
+        .read_at(pmic::PWM0_L)
+        .ok()
+        .zip(pm1.read_at(pmic::PWM0_HC).ok());
+    let duty = last_lamp();
+    let pwm_ok = duty
+        .zip(pwm)
+        .is_some_and(|(duty, pwm)| pmic::pwm0_bytes(duty) == pwm);
+    LampReadback {
+        duty,
+        pwm_ok,
+        epd_vdd,
+    }
+}
+
+/// Announce initial frontlight and EPD enable confirmation. The sampled
+/// expander level describes the control net and is not an analog voltage.
+pub(crate) fn report_boot_lamp() {
+    if let Some(check) = BOOT_LAMP.lock(|cell| cell.get()) {
+        esp_println::println!(
+            "simple-debug: lamp_check duty={:?} pwm_ok={} epd_vdd={:?}",
+            check.duty,
+            u8::from(check.pwm_ok),
+            check.epd_vdd,
+        );
+    }
 }
 
 /// Retrieves the most recent battery and charger telemetry.

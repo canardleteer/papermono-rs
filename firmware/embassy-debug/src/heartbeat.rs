@@ -181,15 +181,15 @@ pub async fn run(pins: Inputs, hello: Hello) {
                 cdc::nfc(&nfc);
             }
             #[cfg(all(feature = "touch", feature = "c153"))]
-            if let Some(lora) = crate::last_lora() {
-                cdc::lora(&lora);
-            }
+            crate::lora::report_boot();
             #[cfg(feature = "touch")]
             if let Some(sample) = crate::touch_bus::last_charge() {
                 cdc::charge(&sample);
             }
             #[cfg(feature = "touch")]
             cdc::touch(&crate::touch_bus::empty_touch(now_tp));
+            #[cfg(feature = "touch")]
+            crate::touch_bus::report_boot_lamp();
             #[cfg(feature = "touch")]
             if let Some(duty) = crate::touch_bus::last_lamp() {
                 cdc::lamp(duty);

@@ -75,7 +75,8 @@ original. It still requires every local original to agree on the
 cannot be combined with `--capture`.
 The write remains limited to the validated `factory` partition; image
 format and size checks and `--yes` remain required.
-Use `flash-app --boot` to request a guarded ESP32-S3 RTC watchdog restart
+Use `flash-app --usb-reset` to request download mode on native
+Espressif USB-Serial/JTAG. `flash-app --boot` requests a guarded restart
 after the factory write verifies. Check CDC for the new app. If it remains
 in download mode, short-press red once.
 
@@ -94,16 +95,37 @@ packed probes. The always-on copy is root `AGENTS.md`
 
 The [unattended C153 bench](../../../firmware/embassy-debug/README.md#c153-unattended-bench)
 requires `bench`, `PAPERMONO_BENCH=1` at build time, and detected `C153`.
-It reports OTP paints and RTC wake timing, passive LoRa receive and sweep,
+It reports OTP paints and RTC wake timing, a passive MeshCore listen,
 GPIO4 cleanup, a passive Wi-Fi survey, and a bounded SoftAP and BLE pairing
 window. Its measurements replay on CDC after USB reconnects within the boot.
 The [C153 bench observations](../m5stack-papermono-hardware/references/measure.md#c153-embassy-bench)
 record the guarded boot, RTC timing, and Wi-Fi and BLE coexistence.
 
+The [Bluetooth card](../../../firmware/embassy-debug/README.md#step-4-change-cards)
+offers **Disconnect** on a live link. It reports **Ready to pair** after
+the controller resumes advertising. On a saved-bond reconnect in the
+same boot, check `pair state=bond_encrypted` and read the encrypted token.
+
 Use the [hardware observations](../m5stack-papermono-hardware/references/measure.md)
 for SKU-specific evidence.
 
 A device may be attached for unrelated reasons; ignore it.
+
+## MeshCore diagnostics
+
+On C153, the boot probe enters RC standby before reading chip status,
+retries one transient error after verified shutdown, and replays
+`lora_boot` over CDC. MeshCore Listen receives without transmitting.
+MeshCore Test sends one signed zero-hop advert and handles directed
+single-target TRACE only during its 60-second window.
+
+`cargo xtask meshcore-check` takes the USB session lock and drives the
+same sessions. Explicit `--active` follows passive reception with the
+test advert and one Direct Ping per verified, recent peer, up to three.
+Stop, navigation, sleep, expiry and faults all lead to verified park.
+Embassy captures Bluetooth and Wi-Fi card contents before BUSY. The
+Bluetooth card defers progress for 500 ms after Disconnect.
+[Operator instructions](../../../firmware/embassy-debug/README.md#step-4-change-cards).
 
 ## Ferris splash art
 
@@ -168,7 +190,8 @@ and masked TX bandwidth workaround. Preserve catalog `sx1262` Rev 2.2
 Every chip-I/O method awaits async `SpiDevice` and cooperative BUSY polling.
 Firmware composes NSS with `ExclusiveDevice`, awaits sequences to completion,
 and restores NSS before shutdown/startup recovery after cancellation.
-Typed/raw TX require a nonzero hardware timeout; ping uses 300 ms.
+Typed and raw TX require a nonzero hardware timeout. The MeshCore cards
+derive it from the packet airtime.
 Managed RX rejects corrupt frames before FIFO access, acknowledges observed
 IRQ bits, handles wrapping offsets and cleans up timed-RX RTC state.
 `lora_metrics` carries fractional readings without changing existing lines. BSP

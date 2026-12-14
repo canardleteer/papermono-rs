@@ -45,11 +45,19 @@
 #![no_std]
 #![no_main]
 
+// The pinned MeshCore framing library declares alloc even on its fixed-buffer
+// path. Link the allocator without reserving a heap in builds without BLE/Wi-Fi.
+#[cfg(all(feature = "c153", not(feature = "radio")))]
+use esp_alloc as _;
+
 mod beep;
 #[cfg(feature = "bench")]
 mod bench;
 #[cfg(feature = "bench")]
 mod bench_gate;
+#[cfg(any(feature = "radio", feature = "panel"))]
+#[cfg_attr(not(feature = "radio"), allow(dead_code))]
+mod ble_pairing;
 mod board;
 mod cdc;
 #[cfg(feature = "radio")]
@@ -59,12 +67,20 @@ mod draw;
 mod heartbeat;
 #[cfg(feature = "touch")]
 mod ioe;
-#[cfg(feature = "touch")]
-pub mod lora;
+#[cfg(all(feature = "touch", feature = "c153"))]
+#[cfg_attr(not(feature = "panel"), allow(dead_code))]
+mod lora;
+#[cfg(all(feature = "panel", feature = "c153"))]
+mod mesh_control;
+#[cfg(all(feature = "touch", feature = "c153"))]
+#[cfg_attr(not(feature = "panel"), allow(dead_code))]
+mod meshcore;
 #[cfg(feature = "mic")]
 mod mic;
 #[cfg(feature = "touch")]
 pub mod nfc;
+#[cfg(feature = "panel")]
+mod painted;
 #[cfg(feature = "panel")]
 mod panel;
 #[cfg(any(feature = "radio", feature = "panel"))]
@@ -152,15 +168,25 @@ async fn main(spawner: Spawner) -> ! {
     // esp-hal's bare Rng is only pseudo-random while wireless is off. Temporarily
     // enable its documented SAR ADC entropy source to seed BLE's software RNG.
     // No board GPIO or system I2C bus participates in this internal ADC operation.
-    #[cfg(feature = "radio")]
+    #[cfg(all(feature = "c153", feature = "touch"))]
+    let (mut mesh_key, mut mesh_rng) = ([0; 32], [0; 32]);
+    #[cfg(any(feature = "radio", all(feature = "c153", feature = "touch")))]
     {
         use esp_hal::rng::{Trng, TrngSource};
 
         let source = TrngSource::new(peripherals.RNG, peripherals.ADC1);
         let trng = Trng::try_new().expect("ADC entropy source must enable TRNG");
-        let mut seed = [0; 32];
-        trng.read(&mut seed);
-        csprng::seed(seed);
+        #[cfg(feature = "radio")]
+        {
+            let mut seed = [0; 32];
+            trng.read(&mut seed);
+            csprng::seed(seed);
+        }
+        #[cfg(all(feature = "c153", feature = "touch"))]
+        {
+            trng.read(&mut mesh_key);
+            trng.read(&mut mesh_rng);
+        }
         // Release the TRNG user first, then restore the ADC before either BLE
         // or Wi-Fi starts. Keeping the ADC entropy source active conflicts with RF.
         drop(trng);
@@ -304,19 +330,9 @@ async fn main(spawner: Spawner) -> ! {
                     .with_sck(peripherals.GPIO39)
                     .with_mosi(peripherals.GPIO38)
                     .with_miso(peripherals.GPIO40);
-                lora::init_hardware(spi, nss, sx_busy).await;
-                if lora::probe_and_park(&mut i2c).await {
-                    let card_state = lora::card_state();
-                    if let lora::LoraCardState::Idle { raw_status, .. } = card_state {
-                        store_lora(papermono_log::LoraStatusSample {
-                            ack: true,
-                            raw: raw_status,
-                            mode: (raw_status >> 4) & 0x07,
-                            cmd: (raw_status >> 1) & 0x07,
-                        });
-                    }
-                }
+                lora::init_hardware(spi, nss, sx_busy, mesh_key, mesh_rng).await;
             }
+            lora::probe_and_park(&mut i2c).await;
         }
 
         // Optional PDM microphone sampling task.
@@ -392,6 +408,18 @@ async fn main(spawner: Spawner) -> ! {
                 share::BTN_B.store(btn_b.is_high(), core::sync::atomic::Ordering::Relaxed);
                 share::TP.store(tp.is_high(), core::sync::atomic::Ordering::Relaxed);
                 share::BUSY.store(busy.is_high(), core::sync::atomic::Ordering::Relaxed);
+
+                // Receive short, explicit diagnostic commands on the existing
+                // native USB CDC OUT endpoint. CDC telemetry still owns TX.
+                #[cfg(feature = "c153")]
+                if board::model().has_radios() {
+                    mesh_control::start_usb(
+                        spawner,
+                        peripherals.USB_DEVICE,
+                        peripherals.GPIO20,
+                        peripherals.GPIO19,
+                    );
+                }
 
                 // Spawn the interactive UI card navigator task.
                 spawner.spawn(ui::run(i2c, display, btn_a, btn_b, tp, busy, lpwr).unwrap());
@@ -496,34 +524,5 @@ fn reset_token(reason: Option<SocResetReason>) -> &'static str {
         Some(SocResetReason::CoreUsbJtag) => "core_usb_jtag",
         Some(SocResetReason::CorePwrGlitch) => "core_pwr_glitch",
         None => "unknown",
-    }
-}
-
-#[cfg(all(feature = "touch", feature = "c153"))]
-static LORA_SAMPLE: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-
-#[cfg(all(feature = "touch", feature = "c153"))]
-fn store_lora(sample: papermono_log::LoraStatusSample) {
-    let raw = if sample.ack {
-        0x8000 | ((sample.raw as u16) << 8) | ((sample.mode as u16) << 4) | (sample.cmd as u16)
-    } else {
-        0
-    };
-    LORA_SAMPLE.store(raw, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// Retrieves the most recent Stamp LoRa-1262 (SX1262) status on PaperMono (`C153`).
-#[cfg(all(feature = "touch", feature = "c153"))]
-pub fn last_lora() -> Option<papermono_log::LoraStatusSample> {
-    let raw = LORA_SAMPLE.load(core::sync::atomic::Ordering::Relaxed);
-    if (raw & 0x8000) == 0 {
-        None
-    } else {
-        Some(papermono_log::LoraStatusSample {
-            ack: true,
-            raw: ((raw >> 8) & 0xFF) as u8,
-            mode: ((raw >> 4) & 0x07) as u8,
-            cmd: (raw & 0x07) as u8,
-        })
     }
 }

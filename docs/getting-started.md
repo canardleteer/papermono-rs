@@ -41,7 +41,7 @@ In the order you are most likely to regret breaking them:
 3. **Park IP2315 off the system I2C bus except during active charge transactions.**
    Leaving the battery controller on the bus risks locking I2C communication at
    low battery voltages.
-4. **Download mode is entered via a power-button hold.** Hold the power button for
+4. **The power button enters download mode manually.** Hold it for
    approximately two seconds until the red indicator flashes. GPIO0 and GPIO3
    serve as reset strapping pins. GPIO45 and GPIO46 carry PDM microphone signals
    rather than power latch controls.
@@ -113,9 +113,11 @@ cargo xtask backup-factory-firmware --name my-unit
 ```
 
 `flash-app` checks for an original or named capture bound to this device before
-proceeding. If you copied an original snapshot from another workspace, `--force`
-can bypass that identity check only when every local original matches the live
-flash size and agrees on factory offset and size. It still writes only the
+writing. Add `--usb-reset` to have `flash-app` enter download mode over the
+native USB connection. If you copied an original snapshot from another
+workspace, `--force` can bypass that identity check only when every local
+original matches the live flash size and agrees on factory offset and size.
+It still writes only the
 `factory` partition and validates the image. Do not combine `--force` with
 `--capture`. If multiple Espressif devices
 are connected, specify the target port with `ESPFLASH_PORT`.
@@ -256,25 +258,23 @@ detailing power topologies, display timings, digitizer mappings, SKU
 variations, and verified component measurements. Datasheet citations and
 peripheral registers are referenced in [DATASHEETS.md](DATASHEETS.md).
 
-## Read LoRa session results on PaperMono
+## Check MeshCore on PaperMono
 
-1. **Open the LoRa card.** After starting the Embassy image, short-press
-   BUTTON B to reach `lora`. Tap `[ TX PING ]` for one configured packet
-   or `[ LISTEN RX ]` for the receive window. While listening, the control
-   reads `[ STOP RX ]`; tap it to stop early. PaperMono-Lite skips these
-   cards because its radio hardware is absent.
-2. **Read the result.** A successful ping reports `lora_tx status=ok` and
-   `lora_session n=1 attempts=1 checks=3 failures=0 cleanup=ok` on serial.
-   A received packet reports `lora_rx freq=... rssi=... snr=... len=...`
-   and a `lora_session` with two checks. `lora_control` shows high antenna
-   control during startup and pre-TX, then low during shutdown. Mode and
-   drive both read `1`.
-3. **Respond to a failed confirmation.** If the card shows
-   `RADIO ERROR - CHECK SERIAL`, read the warning's phase and reason.
-   A mismatch or bus error blocks transmission and starts cleanup.
-   A later tap starts a new session; it must confirm readiness before
-   transmission can resume. Control readback does not establish RF-path
-   performance.
+1. **Listen on the glass.** From the splash, press BUTTON B to open
+   **MeshCore Listen**, then tap **Start Listen**. The 60-second window
+   shows packet counts and the last RSSI and SNR. Tap **Stop Listen**
+   to finish early.
+2. **Try a direct announcement.** Open **MeshCore Test** and tap
+   **Start Test**. A nearby MeshCore peer on 910.525 MHz, 62.5 kHz,
+   SF7, CR 4/5 can receive the signed `PaperMono` advert. During the
+   next 60 seconds PaperMono can answer directed TRACE pings to its
+   identity. Tap **Stop Test** or navigate away to park the radio.
+3. **Read USB evidence.** Look for a `meshcore` end event with `parked=1`
+   and a `lora_session` with `cleanup=ok`. If a card shows **Radio fault**,
+   `lora_boot` and `lora_fault` identify the failed operation and reason.
+4. **Run the USB check.** Close the monitor and run
+   `cargo xtask meshcore-check` for passive reception. With `--active`,
+   the command follows the listen window with one advert and up to three
+   Direct Pings to verified peers. Use Ctrl-C to stop the active window.
 
-See [C153 LoRa observations](../.agents/skills/m5stack-papermono-hardware/references/measure.md#lora)
-for the scope of the hardware checks.
+[Embassy card and USB walkthrough](../firmware/embassy-debug/README.md#step-4-change-cards)

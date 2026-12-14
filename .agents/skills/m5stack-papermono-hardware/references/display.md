@@ -69,6 +69,13 @@ OTP-Demo deep-sleeps after each refresh and wakes with a
 hardware reset (M5IOE1 `EPD_RST`). Software reset only on
 full updates so partials keep RAM.
 
+## Completed card views
+
+Embassy Debug compares the captured view with the last frame that
+completed its BUSY pulse. It invalidates that view on errors or wake.
+Tones use `GrayFull`. The target walk still establishes a monochrome
+full baseline before partial marks.
+
 ## Observed refresh behavior
 
 On `C153-Lite`, `GrayFull` produced four levels, `Partial` advanced marks

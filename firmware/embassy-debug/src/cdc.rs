@@ -27,6 +27,12 @@ pub fn emit(line: &str) {
     print!("{line}\r\n");
 }
 
+/// Write a short diagnostic event with the standard CDC prefix in one call.
+#[cfg(all(feature = "touch", feature = "c153"))]
+pub(crate) fn line(args: core::fmt::Arguments<'_>) {
+    print!("{}: {args}\r\n", papermono_log::LOG_PREFIX);
+}
+
 /// Emits the periodic or boot device identification banner (`Hello`).
 pub fn hello(hello: &Hello) {
     let mut buf = [0u8; HELLO_CAPACITY];

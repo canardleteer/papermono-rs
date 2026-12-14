@@ -153,8 +153,11 @@ option comparisons, BLE scan counts, and RF output remain open.
 
 Capture `wifi n=` and `ble n=` for `C153` in the same authorized session.
 Omit BSSID, MAC, and IRK. Verify passkey pairing, DHCP, and JSON HTTP with
-the current firmware on both SKUs. Characterize Wi-Fi output with the
-configured ceiling. [Hardware observations](../references/measure.md#shared-peripherals)
+the current firmware on both SKUs. Desktop passkey pairing and encrypted
+reconnect on `C153` are in the
+[Bluetooth observations](../references/measure.md#bluetooth-reconnect).
+Characterize Wi-Fi output with the configured ceiling.
+[Hardware observations](../references/measure.md#shared-peripherals)
 and [RF sources](../references/sources.md#wi-fi-transmit-power).
 
 For each SKU, compare the baseline with BLE modem sleep and Wi-Fi fast-path
@@ -163,6 +166,12 @@ phone or PC, and reconnection. Repeat survey and SoftAP while BLE is
 advertising and while paired. Record survey duration, DHCP and JSON HTTP
 results, and `wifi_http` on CDC alongside the build settings.
 [Build settings](../../../../docs/dependencies.md#optional-embassy-build-settings).
+
+Check the Bluetooth card after closing a link from the peer and after
+tapping **Disconnect** on the panel. Expect **Ready to pair** after
+advertising resumes. Reconnect with the saved bond and verify the encrypted
+token and CDC `pair state=bond_encrypted`. Connect another device and check
+its passkey on the panel.
 
 ### nyc-gpio0-strap
 

@@ -28,6 +28,8 @@ embassy-crypto-rustcrypto = { git = "https://github.com/embassy-rs/embassy.git",
 embassy-sync = "0.9.0"
 rand_chacha = { version = "0.10.0", default-features = false }
 critical-section = { version = "1.2.0", features = ["std"] }
+meshpkt-rs = { git = "https://github.com/meshcore-cz/meshpkt-rs", rev = "fe4fd71d397e3ae6810d0d2bbed536860092b458", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 tempfile = "3.27.0"
 
 [lints]
